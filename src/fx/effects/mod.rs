@@ -10,6 +10,7 @@ pub mod burn;
 pub mod circles;
 pub mod colorshift;
 pub mod crumble;
+pub mod darkfountain;
 pub mod decrypt;
 pub mod errorcorrect;
 pub mod expand;
@@ -19,6 +20,7 @@ pub mod highlight;
 pub mod laseretch;
 pub mod matrix;
 pub mod middleout;
+pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
@@ -77,6 +79,9 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Unstable(config) => Some(Box::new(unstable::Unstable::new(config.clone()))),
         EffectCommand::Crumble(config) => Some(Box::new(crumble::Crumble::new(config.clone()))),
+        EffectCommand::Darkfountain(config) => {
+            Some(Box::new(darkfountain::DarkFountain::new(config.clone())))
+        }
         EffectCommand::Beams(config) => Some(Box::new(beams::Beams::new(config.clone()))),
         EffectCommand::Matrix(config) => Some(Box::new(matrix::Matrix::new(config.clone()))),
         EffectCommand::Fireworks(config) => {
@@ -94,6 +99,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Middleout(config) => {
             Some(Box::new(middleout::Middleout::new(config.clone())))
         }
+        EffectCommand::Mushroom(config) => Some(Box::new(mushroom::Mushroom::new(config.clone()))),
         EffectCommand::Neon(config) => Some(Box::new(neon::Neon::new(config.clone()))),
         EffectCommand::Spray(config) => Some(Box::new(spray::Spray::new(config.clone()))),
         EffectCommand::Thunderstorm(config) => {

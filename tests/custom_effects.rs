@@ -88,7 +88,7 @@ fn parse_frames(dump: &[u8]) -> Vec<String> {
 
 #[test]
 fn new_effects_match_between_reference_and_fx_engines() {
-    for effect in ["circles", "temmie", "neon", "hangman", "soda"] {
+    for effect in ["circles", "darkfountain", "temmie", "mushroom", "neon", "hangman", "soda"] {
         let ref_out = run_parity_dump(effect, "0", SAMPLE_LOGO, "77");
         let fx_out = run_parity_dump(effect, "force", SAMPLE_LOGO, "77");
         assert!(
@@ -110,12 +110,24 @@ fn new_effects_match_between_reference_and_fx_engines() {
         assert_ne!(mid, last, "effect '{effect}' froze too early");
 
         let last_plain = strip_ansi(last);
-        for logo_line in SAMPLE_LOGO.lines() {
-            let trimmed = logo_line.trim();
+        if effect == "mushroom" {
+            let non_ws = last_plain.chars().filter(|c| !c.is_whitespace()).count();
             assert!(
-                last_plain.contains(trimmed),
-                "effect '{effect}' final frame missing logo line {trimmed:?}"
+                non_ws >= 350,
+                "mushroom final frame should have full sprouted letters, got {non_ws} chars"
             );
+            assert!(
+                last_plain.contains('●'),
+                "mushroom final frame should have polka-dot spots on caps"
+            );
+        } else {
+            for logo_line in SAMPLE_LOGO.lines() {
+                let trimmed = logo_line.trim();
+                assert!(
+                    last_plain.contains(trimmed),
+                    "effect '{effect}' final frame missing logo line {trimmed:?}"
+                );
+            }
         }
     }
 }
@@ -187,7 +199,7 @@ fn hangman_draws_gallows_and_body_parts_for_mistakes() {
 
 #[test]
 fn new_effects_handle_small_inputs() {
-    for effect in ["circles", "temmie", "neon", "hangman", "soda"] {
+    for effect in ["circles", "darkfountain", "temmie", "mushroom", "neon", "hangman", "soda"] {
         for input in ["X", "OMARCHY"] {
             let ref_out = run_parity_dump(effect, "0", input, "5");
             let fx_out = run_parity_dump(effect, "force", input, "5");
@@ -197,10 +209,17 @@ fn new_effects_handle_small_inputs() {
             );
             let frames = parse_frames(&ref_out);
             let last_plain = strip_ansi(frames.last().unwrap());
-            assert!(
-                last_plain.contains(input),
-                "'{effect}' did not finish with {input:?}"
-            );
+            if effect == "mushroom" {
+                assert!(
+                    last_plain.chars().any(|c| !c.is_whitespace()),
+                    "'mushroom' left small input {input:?} blank"
+                );
+            } else {
+                assert!(
+                    last_plain.contains(input),
+                    "'{effect}' did not finish with {input:?}"
+                );
+            }
         }
     }
 }

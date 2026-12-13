@@ -11,6 +11,7 @@ pub mod burn;
 pub mod circles;
 pub mod colorshift;
 pub mod crumble;
+pub mod darkfountain;
 pub mod decrypt;
 pub mod errorcorrect;
 pub mod expand;
@@ -20,6 +21,7 @@ pub mod highlight;
 pub mod laseretch;
 pub mod matrix;
 pub mod middleout;
+pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
@@ -70,6 +72,8 @@ pub enum EffectCommand {
     Colorshift(colorshift::ColorShiftConfig),
     /// Characters lose color and crumble into dust, vacuumed up, and reformed.
     Crumble(crumble::CrumbleConfig),
+    /// The Roaring Knight opens swirling Dark Fountains that condense into shadowy dark letters.
+    Darkfountain(darkfountain::DarkFountainConfig),
     /// Display a movie style decryption effect.
     Decrypt(decrypt::DecryptConfig),
     /// Some characters start in the wrong position and are corrected in sequence.
@@ -88,6 +92,8 @@ pub enum EffectCommand {
     Matrix(matrix::MatrixConfig),
     /// Text expands in a single row or column in the middle of the canvas then out.
     Middleout(middleout::MiddleoutConfig),
+    /// Letters decay and flop down, then red-and-white mushroom versions of the letters sprout in their place.
+    Mushroom(mushroom::MushroomConfig),
     /// Displays the text as a glowing neon sign whose tubes buzz and flicker randomly.
     Neon(neon::NeonConfig),
     /// Four launchers orbit the canvas firing volleys of characters inward to build the input text from the center out.
@@ -152,6 +158,7 @@ impl EffectCommand {
             EffectCommand::Circles(config) => Box::new(circles::Circles::new(config.clone())),
             EffectCommand::Colorshift(config) => Box::new(colorshift::ColorShift::new(config.clone())),
             EffectCommand::Crumble(config) => Box::new(crumble::Crumble::new(config.clone())),
+            EffectCommand::Darkfountain(config) => Box::new(darkfountain::DarkFountain::new(config.clone())),
             EffectCommand::Decrypt(config) => Box::new(decrypt::Decrypt::new(config.clone())),
             EffectCommand::Errorcorrect(config) => Box::new(errorcorrect::ErrorCorrect::new(config.clone())),
             EffectCommand::Expand(config) => Box::new(expand::Expand::new(config.clone())),
@@ -161,6 +168,7 @@ impl EffectCommand {
             EffectCommand::Laseretch(config) => Box::new(laseretch::LaserEtch::new(config.clone())),
             EffectCommand::Matrix(config) => Box::new(matrix::Matrix::new(config.clone())),
             EffectCommand::Middleout(config) => Box::new(middleout::Middleout::new(config.clone())),
+            EffectCommand::Mushroom(config) => Box::new(mushroom::Mushroom::new(config.clone())),
             EffectCommand::Neon(config) => Box::new(neon::Neon::new(config.clone())),
             EffectCommand::Orbittingvolley(config) => Box::new(orbittingvolley::OrbittingVolley::new(config.clone())),
             EffectCommand::Overflow(config) => Box::new(overflow::Overflow::new(config.clone())),
@@ -200,6 +208,7 @@ impl EffectCommand {
             EffectCommand::Circles(_) => "circles",
             EffectCommand::Colorshift(_) => "colorshift",
             EffectCommand::Crumble(_) => "crumble",
+            EffectCommand::Darkfountain(_) => "darkfountain",
             EffectCommand::Decrypt(_) => "decrypt",
             EffectCommand::Errorcorrect(_) => "errorcorrect",
             EffectCommand::Expand(_) => "expand",
@@ -209,6 +218,7 @@ impl EffectCommand {
             EffectCommand::Laseretch(_) => "laseretch",
             EffectCommand::Matrix(_) => "matrix",
             EffectCommand::Middleout(_) => "middleout",
+            EffectCommand::Mushroom(_) => "mushroom",
             EffectCommand::Neon(_) => "neon",
             EffectCommand::Orbittingvolley(_) => "orbittingvolley",
             EffectCommand::Overflow(_) => "overflow",
