@@ -7,16 +7,19 @@ pub mod blackhole;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
+pub mod circles;
 pub mod colorshift;
 pub mod crumble;
 pub mod decrypt;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
+pub mod hangman;
 pub mod highlight;
 pub mod laseretch;
 pub mod matrix;
 pub mod middleout;
+pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
 pub mod pour;
@@ -28,11 +31,14 @@ pub mod scattered;
 pub mod slice;
 pub mod slide;
 pub mod smoke;
+pub mod soda;
+pub mod sort;
 pub mod spotlights;
 pub mod spray;
 pub mod swarm;
 pub mod sweep;
 pub mod synthgrid;
+pub mod temmie;
 pub mod thunderstorm;
 pub mod unstable;
 pub mod vhstape;
@@ -60,6 +66,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Synthgrid(config) => {
             Some(Box::new(synthgrid::SynthGrid::new(config.clone())))
         }
+        EffectCommand::Temmie(config) => Some(Box::new(temmie::Temmie::new(config.clone()))),
         EffectCommand::Vhstape(config) => Some(Box::new(vhstape::VhsTape::new(config.clone()))),
         EffectCommand::Waves(config) => Some(Box::new(waves::Waves::new(config.clone()))),
         EffectCommand::Blackhole(config) => {
@@ -75,16 +82,19 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Fireworks(config) => {
             Some(Box::new(fireworks::Fireworks::new(config.clone())))
         }
+        EffectCommand::Hangman(config) => Some(Box::new(hangman::Hangman::new(config.clone()))),
         EffectCommand::Laseretch(config) => {
             Some(Box::new(laseretch::LaserEtch::new(config.clone())))
         }
         EffectCommand::Swarm(config) => Some(Box::new(swarm::Swarm::new(config.clone()))),
         EffectCommand::Overflow(config) => Some(Box::new(overflow::Overflow::new(config.clone()))),
         EffectCommand::Burn(config) => Some(Box::new(burn::Burn::new(config.clone()))),
+        EffectCommand::Circles(config) => Some(Box::new(circles::Circles::new(config.clone()))),
         EffectCommand::Rain(config) => Some(Box::new(rain::Rain::new(config.clone()))),
         EffectCommand::Middleout(config) => {
             Some(Box::new(middleout::Middleout::new(config.clone())))
         }
+        EffectCommand::Neon(config) => Some(Box::new(neon::Neon::new(config.clone()))),
         EffectCommand::Spray(config) => Some(Box::new(spray::Spray::new(config.clone()))),
         EffectCommand::Thunderstorm(config) => {
             Some(Box::new(thunderstorm::Thunderstorm::new(config.clone())))
@@ -95,6 +105,8 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Bubbles(config) => Some(Box::new(bubbles::Bubbles::new(config.clone()))),
         EffectCommand::Smoke(config) => Some(Box::new(smoke::Smoke::new(config.clone()))),
+        EffectCommand::Soda(config) => Some(Box::new(soda::Soda::new(config.clone()))),
+        EffectCommand::Sort(config) => Some(Box::new(sort::Sort::new(config.clone()))),
         EffectCommand::Orbittingvolley(config) => Some(Box::new(
             orbittingvolley::OrbittingVolley::new(config.clone()),
         )),

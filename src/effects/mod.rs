@@ -8,16 +8,19 @@ pub mod blackhole;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
+pub mod circles;
 pub mod colorshift;
 pub mod crumble;
 pub mod decrypt;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
+pub mod hangman;
 pub mod highlight;
 pub mod laseretch;
 pub mod matrix;
 pub mod middleout;
+pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
 pub mod pour;
@@ -29,11 +32,14 @@ pub mod scattered;
 pub mod slice;
 pub mod slide;
 pub mod smoke;
+pub mod soda;
+pub mod sort;
 pub mod spotlights;
 pub mod spray;
 pub mod swarm;
 pub mod sweep;
 pub mod synthgrid;
+pub mod temmie;
 pub mod thunderstorm;
 pub mod unstable;
 pub mod vhstape;
@@ -58,6 +64,8 @@ pub enum EffectCommand {
     Bubbles(bubbles::BubblesConfig),
     /// Burns vertically in the canvas.
     Burn(burn::BurnConfig),
+    /// Circular sections of the text light up one by one like warm-white Christmas lights.
+    Circles(circles::CirclesConfig),
     /// Display a gradient that shifts colors across the terminal.
     Colorshift(colorshift::ColorShiftConfig),
     /// Characters lose color and crumble into dust, vacuumed up, and reformed.
@@ -70,6 +78,8 @@ pub enum EffectCommand {
     Expand(expand::ExpandConfig),
     /// Characters launch and explode like fireworks and fall into place.
     Fireworks(fireworks::FireworksConfig),
+    /// Plays a game of Hangman with 0-6 random mistakes and a 7-part figure to reveal the text.
+    Hangman(hangman::HangmanConfig),
     /// Run a specular highlight across the text.
     Highlight(highlight::HighlightConfig),
     /// A laser etches characters onto the terminal.
@@ -78,6 +88,8 @@ pub enum EffectCommand {
     Matrix(matrix::MatrixConfig),
     /// Text expands in a single row or column in the middle of the canvas then out.
     Middleout(middleout::MiddleoutConfig),
+    /// Displays the text as a glowing neon sign whose tubes buzz and flicker randomly.
+    Neon(neon::NeonConfig),
     /// Four launchers orbit the canvas firing volleys of characters inward to build the input text from the center out.
     Orbittingvolley(orbittingvolley::OrbittingVolleyConfig),
     /// Input text overflows and scrolls the terminal in a random order until eventually appearing ordered.
@@ -100,6 +112,10 @@ pub enum EffectCommand {
     Slide(slide::SlideConfig),
     /// Smoke floods the canvas colorizing any characters it crosses.
     Smoke(smoke::SmokeConfig),
+    /// Pours and splashes fizzy soda from a tilted can into letter-shaped glasses.
+    Soda(soda::SodaConfig),
+    /// Shuffles columns of the text and reconstructs it with a randomly selected sorting algorithm.
+    Sort(sort::SortConfig),
     /// Spotlights search the text area, illuminating characters, before converging in the center and expanding.
     Spotlights(spotlights::SpotlightsConfig),
     /// Draws the characters spawning at varying rates from a single point.
@@ -110,6 +126,8 @@ pub enum EffectCommand {
     Sweep(sweep::SweepConfig),
     /// Create a grid which fills with characters dissolving into the final text.
     Synthgrid(synthgrid::SynthGridConfig),
+    /// A jiggling Temmie (from Undertale) scurries around the screen writing the text wherever it moves.
+    Temmie(temmie::TemmieConfig),
     /// Create a thunderstorm in the terminal.
     Thunderstorm(thunderstorm::ThunderstormConfig),
     /// Spawn characters jumbled, explode them to the edge of the canvas, then reassemble them in the correct layout.
@@ -131,16 +149,19 @@ impl EffectCommand {
             EffectCommand::Bouncyballs(config) => Box::new(bouncyballs::BouncyBalls::new(config.clone())),
             EffectCommand::Bubbles(config) => Box::new(bubbles::Bubbles::new(config.clone())),
             EffectCommand::Burn(config) => Box::new(burn::Burn::new(config.clone())),
+            EffectCommand::Circles(config) => Box::new(circles::Circles::new(config.clone())),
             EffectCommand::Colorshift(config) => Box::new(colorshift::ColorShift::new(config.clone())),
             EffectCommand::Crumble(config) => Box::new(crumble::Crumble::new(config.clone())),
             EffectCommand::Decrypt(config) => Box::new(decrypt::Decrypt::new(config.clone())),
             EffectCommand::Errorcorrect(config) => Box::new(errorcorrect::ErrorCorrect::new(config.clone())),
             EffectCommand::Expand(config) => Box::new(expand::Expand::new(config.clone())),
             EffectCommand::Fireworks(config) => Box::new(fireworks::Fireworks::new(config.clone())),
+            EffectCommand::Hangman(config) => Box::new(hangman::Hangman::new(config.clone())),
             EffectCommand::Highlight(config) => Box::new(highlight::Highlight::new(config.clone())),
             EffectCommand::Laseretch(config) => Box::new(laseretch::LaserEtch::new(config.clone())),
             EffectCommand::Matrix(config) => Box::new(matrix::Matrix::new(config.clone())),
             EffectCommand::Middleout(config) => Box::new(middleout::Middleout::new(config.clone())),
+            EffectCommand::Neon(config) => Box::new(neon::Neon::new(config.clone())),
             EffectCommand::Orbittingvolley(config) => Box::new(orbittingvolley::OrbittingVolley::new(config.clone())),
             EffectCommand::Overflow(config) => Box::new(overflow::Overflow::new(config.clone())),
             EffectCommand::Pour(config) => Box::new(pour::Pour::new(config.clone())),
@@ -152,11 +173,14 @@ impl EffectCommand {
             EffectCommand::Slice(config) => Box::new(slice::Slice::new(config.clone())),
             EffectCommand::Slide(config) => Box::new(slide::Slide::new(config.clone())),
             EffectCommand::Smoke(config) => Box::new(smoke::Smoke::new(config.clone())),
+            EffectCommand::Soda(config) => Box::new(soda::Soda::new(config.clone())),
+            EffectCommand::Sort(config) => Box::new(sort::Sort::new(config.clone())),
             EffectCommand::Spotlights(config) => Box::new(spotlights::Spotlights::new(config.clone())),
             EffectCommand::Spray(config) => Box::new(spray::Spray::new(config.clone())),
             EffectCommand::Swarm(config) => Box::new(swarm::Swarm::new(config.clone())),
             EffectCommand::Sweep(config) => Box::new(sweep::Sweep::new(config.clone())),
             EffectCommand::Synthgrid(config) => Box::new(synthgrid::SynthGrid::new(config.clone())),
+            EffectCommand::Temmie(config) => Box::new(temmie::Temmie::new(config.clone())),
             EffectCommand::Thunderstorm(config) => Box::new(thunderstorm::Thunderstorm::new(config.clone())),
             EffectCommand::Unstable(config) => Box::new(unstable::Unstable::new(config.clone())),
             EffectCommand::Vhstape(config) => Box::new(vhstape::VhsTape::new(config.clone())),
@@ -173,16 +197,19 @@ impl EffectCommand {
             EffectCommand::Bouncyballs(_) => "bouncyballs",
             EffectCommand::Bubbles(_) => "bubbles",
             EffectCommand::Burn(_) => "burn",
+            EffectCommand::Circles(_) => "circles",
             EffectCommand::Colorshift(_) => "colorshift",
             EffectCommand::Crumble(_) => "crumble",
             EffectCommand::Decrypt(_) => "decrypt",
             EffectCommand::Errorcorrect(_) => "errorcorrect",
             EffectCommand::Expand(_) => "expand",
             EffectCommand::Fireworks(_) => "fireworks",
+            EffectCommand::Hangman(_) => "hangman",
             EffectCommand::Highlight(_) => "highlight",
             EffectCommand::Laseretch(_) => "laseretch",
             EffectCommand::Matrix(_) => "matrix",
             EffectCommand::Middleout(_) => "middleout",
+            EffectCommand::Neon(_) => "neon",
             EffectCommand::Orbittingvolley(_) => "orbittingvolley",
             EffectCommand::Overflow(_) => "overflow",
             EffectCommand::Pour(_) => "pour",
@@ -194,11 +221,14 @@ impl EffectCommand {
             EffectCommand::Slice(_) => "slice",
             EffectCommand::Slide(_) => "slide",
             EffectCommand::Smoke(_) => "smoke",
+            EffectCommand::Soda(_) => "soda",
+            EffectCommand::Sort(_) => "sort",
             EffectCommand::Spotlights(_) => "spotlights",
             EffectCommand::Spray(_) => "spray",
             EffectCommand::Swarm(_) => "swarm",
             EffectCommand::Sweep(_) => "sweep",
             EffectCommand::Synthgrid(_) => "synthgrid",
+            EffectCommand::Temmie(_) => "temmie",
             EffectCommand::Thunderstorm(_) => "thunderstorm",
             EffectCommand::Unstable(_) => "unstable",
             EffectCommand::Vhstape(_) => "vhstape",
