@@ -584,7 +584,7 @@ impl HangmanPlan {
                 let coord = Coord::new(hx + 8 + (slot as i64) * 2, hy - 2);
                 overlay.push(OverlayCell {
                     coord,
-                    sym: "·",
+                    sym: "_",
                     color: blank_color,
                     visible: canvas.coord_is_in_canvas(coord),
                 });
@@ -771,7 +771,7 @@ impl HangmanPlan {
                     cell.color = wrong_color;
                     cell.visible = canvas.coord_is_in_canvas(cell.coord);
                 } else {
-                    cell.sym = "·";
+                    cell.sym = "_";
                     cell.color = self.blank_color;
                     cell.visible = canvas.coord_is_in_canvas(cell.coord);
                 }

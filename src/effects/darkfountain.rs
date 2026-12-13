@@ -177,14 +177,27 @@ fn knight_cells(
         }
     };
 
-    // Body stance offsets (head lean, crouch, cape billow wave)
-    let (head_dx, body_dy, crouch) = match pose {
-        KnightPose::Dash { dir } => (dir, 0, false),
-        KnightPose::WindUp => (0, 1, false),
-        KnightPose::SlashArc => (1, 0, false),
-        KnightPose::Strike => (0, -1, true),
-        KnightPose::Recoil => (-1, 0, false),
-        KnightPose::Roar => (0, 1, false),
+    // Organic full-body sway & weight shift so the Knight never looks stiff!
+    let sway_x: i64 = match anim_tick % 6 {
+        1 | 2 => 1,
+        4 | 5 => -1,
+        _ => 0,
+    };
+    let head_sway: i64 = match anim_tick % 4 {
+        1 => 1,
+        3 => -1,
+        _ => 0,
+    };
+    let breathe_y: i64 = if anim_tick % 4 == 1 { 1 } else { 0 };
+
+    // Body stance offsets (torso shift, head lean, crouch, cape billow wave)
+    let (torso_dx, head_dx, body_dy, crouch) = match pose {
+        KnightPose::Dash { dir } => (dir, dir * 2, 0, false),
+        KnightPose::WindUp => (-1 + (sway_x / 2), -1 + head_sway, 1 + breathe_y, false),
+        KnightPose::SlashArc => (1, 2, 0, false),
+        KnightPose::Strike => (0, head_sway, -1, true),
+        KnightPose::Recoil => (-1 + sway_x, -1 + sway_x, breathe_y, false),
+        KnightPose::Roar => (sway_x, sway_x + head_sway, 1 + breathe_y, false),
     };
 
     let horn_col = if matches!(pose, KnightPose::WindUp | KnightPose::Roar) && anim_tick % 2 == 0 {
@@ -215,14 +228,14 @@ fn knight_cells(
     for row_off in -1i64..=0i64 {
         let y = body_dy + row_off;
         let spread = 3 + cape_flare + if row_off == -1 { 1 } else { 0 };
-        let l_x = -spread + dash_tail;
-        let r_x = spread + dash_tail;
+        let l_x = torso_dx - spread + dash_tail - if row_off == -1 { sway_x } else { 0 };
+        let r_x = torso_dx + spread + dash_tail - if row_off == -1 { sway_x } else { 0 };
         let edge_l = if row_off == 0 { cl1 } else { cl2 };
         let edge_r = if row_off == 0 { cr1 } else { cr2 };
         put(l_x, y, edge_l, cape_edge, None);
         put(r_x, y, edge_r, cape_edge, None);
         for fill_x in (l_x + 1)..r_x {
-            if fill_x.abs() >= 2 {
+            if (fill_x - torso_dx).abs() >= 2 {
                 put(fill_x, y, "█", cape, None);
             }
         }
@@ -259,120 +272,121 @@ fn knight_cells(
     put(hx + 2, hy, "█", helm, None);
     put(hx + 3, hy, "/", horn_col, None);
 
-    // 3. Armored Torso + Articulated Shoulders & Legs
+    // 3. Armored Torso + Articulated Shoulders & Legs (swaying fluidly with `torso_dx`!)
     let ty = body_dy + 1;
-    put(-2, ty, "█", armor, None);
-    put(-1, ty, "█", armor, None);
-    put(0, ty, "█", helm, None);
-    put(1, ty, "█", armor, None);
-    put(2, ty, "█", armor, None);
-    put(-1, body_dy, "█", armor, None);
-    put(0, body_dy, "█", helm, None);
-    put(1, body_dy, "█", armor, None);
+    let tx = torso_dx;
+    put(tx - 2, ty, "█", armor, None);
+    put(tx - 1, ty, "█", armor, None);
+    put(tx, ty, "█", helm, None);
+    put(tx + 1, ty, "█", armor, None);
+    put(tx + 2, ty, "█", armor, None);
+    put(tx - 1, body_dy, "█", armor, None);
+    put(tx, body_dy, "█", helm, None);
+    put(tx + 1, body_dy, "█", armor, None);
 
     let leg_y = body_dy - 1;
     match pose {
         KnightPose::Strike => {
-            put(-3, leg_y, "╱", armor, None);
-            put(-2, leg_y, "▀", armor, None);
-            put(2, leg_y, "▀", armor, None);
-            put(3, leg_y, "╲", armor, None);
+            put(tx - 3, leg_y, "╱", armor, None);
+            put(tx - 2, leg_y, "▀", armor, None);
+            put(tx + 2, leg_y, "▀", armor, None);
+            put(tx + 3, leg_y, "╲", armor, None);
         }
         KnightPose::Dash { dir } => {
-            put(-dir - 1, leg_y, "╱", armor, None);
-            put(-dir + 1, leg_y, "╱", armor, None);
+            put(tx - dir - 1, leg_y, "╱", armor, None);
+            put(tx - dir + 1, leg_y, "╱", armor, None);
         }
         _ => {
             let step = if anim_tick % 2 == 0 { 0 } else { 1 };
-            put(-2, leg_y, "█", armor, None);
-            put(2, leg_y, "█", armor, None);
-            put(-2, leg_y - 1 + step, "▀", helm, None);
-            put(2, leg_y - step, "▀", helm, None);
+            put(tx - 2, leg_y, "█", armor, None);
+            put(tx + 2, leg_y, "█", armor, None);
+            put(tx - 2, leg_y - 1 + step, "▀", helm, None);
+            put(tx + 2, leg_y - step, "▀", helm, None);
         }
     }
 
-    // 4. Articulated Arms + Moving Blazing Dark Blade!
+    // 4. Articulated Arms + Moving Blazing Dark Blade (anchored to swaying torso `tx`!)
     match pose {
         KnightPose::Dash { dir } => {
-            put(-3, ty, "▄", cape_edge, None);
-            put(3, ty, "▄", cape_edge, None);
+            put(tx - 3, ty, "▄", cape_edge, None);
+            put(tx + 3, ty, "▄", cape_edge, None);
             let s = -dir;
-            put(s * 2, body_dy, "┼", blade_glow, None);
-            put(s * 3, body_dy + 1, if s > 0 { "╱" } else { "╲" }, white, None);
-            put(s * 4, body_dy + 2, if s > 0 { "╱" } else { "╲" }, white, None);
-            put(s * 5, body_dy + 3, if s > 0 { "╱" } else { "╲" }, blade_glow, None);
-            put(s * 6, body_dy + 4, "*", cyan, None);
+            put(tx + s * 2, body_dy, "┼", blade_glow, None);
+            put(tx + s * 3, body_dy + 1, if s > 0 { "╱" } else { "╲" }, white, None);
+            put(tx + s * 4, body_dy + 2, if s > 0 { "╱" } else { "╲" }, white, None);
+            put(tx + s * 5, body_dy + 3, if s > 0 { "╱" } else { "╲" }, blade_glow, None);
+            put(tx + s * 6, body_dy + 4, "*", cyan, None);
         }
         KnightPose::WindUp => {
-            put(-3, ty + 1, "\\", cape_edge, None);
-            put(3, ty + 1, "/", cape_edge, None);
-            put(-2, hy + 1, "╱", armor, None);
-            put(2, hy + 1, "╲", armor, None);
-            put(0, hy + 2, "┼", blade_glow, None);
-            put(0, hy + 3, "┃", white, None);
-            put(0, hy + 4, "┃", white, None);
-            put(0, hy + 5, "▲", blade_glow, None);
+            put(tx - 3, ty + 1, "\\", cape_edge, None);
+            put(tx + 3, ty + 1, "/", cape_edge, None);
+            put(hx - 2, hy + 1, "╱", armor, None);
+            put(hx + 2, hy + 1, "╲", armor, None);
+            put(hx, hy + 2, "┼", blade_glow, None);
+            put(hx, hy + 3, "┃", white, None);
+            put(hx, hy + 4, "┃", white, None);
+            put(hx, hy + 5, "▲", blade_glow, None);
             if anim_tick % 2 == 0 {
-                put(-1, hy + 4, "*", cyan, None);
-                put(1, hy + 5, "°", blade_glow, None);
+                put(hx - 1, hy + 4, "*", cyan, None);
+                put(hx + 1, hy + 5, "+", blade_glow, None);
             } else {
-                put(1, hy + 4, "*", cyan, None);
-                put(-1, hy + 5, "°", blade_glow, None);
+                put(hx + 1, hy + 4, "*", cyan, None);
+                put(hx - 1, hy + 5, "+", blade_glow, None);
             }
         }
         KnightPose::SlashArc => {
-            put(-3, ty, "╱", cape_edge, None);
-            put(3, ty + 1, "╱", armor, None);
-            put(1, hy + 2, "╲", cyan, None);
-            put(3, hy + 1, "╲", blade_glow, None);
-            put(4, ty, "│", cyan, None);
-            put(2, body_dy, "┼", blade_glow, None);
-            put(3, body_dy - 1, "╲", white, None);
-            put(4, body_dy - 2, "╲", white, None);
-            put(5, body_dy - 3, "▼", white, None);
+            put(tx - 3, ty, "╱", cape_edge, None);
+            put(tx + 3, ty + 1, "╱", armor, None);
+            put(tx + 1, hy + 2, "╲", cyan, None);
+            put(tx + 3, hy + 1, "╲", blade_glow, None);
+            put(tx + 4, ty, "│", cyan, None);
+            put(tx + 2, body_dy, "┼", blade_glow, None);
+            put(tx + 3, body_dy - 1, "╲", white, None);
+            put(tx + 4, body_dy - 2, "╲", white, None);
+            put(tx + 5, body_dy - 3, "▼", white, None);
         }
         KnightPose::Strike => {
-            put(-3, ty, "╱", armor, None);
-            put(3, ty, "╲", armor, None);
-            put(-1, body_dy, "╲", blade_glow, Some(helm));
-            put(1, body_dy, "╱", blade_glow, Some(helm));
-            put(0, body_dy, "┼", white, Some(helm));
-            put(0, body_dy - 1, "┃", white, None);
-            put(0, body_dy - 2, "▼", white, None);
+            put(tx - 3, ty, "╱", armor, None);
+            put(tx + 3, ty, "╲", armor, None);
+            put(tx - 1, body_dy, "╲", blade_glow, Some(helm));
+            put(tx + 1, body_dy, "╱", blade_glow, Some(helm));
+            put(tx, body_dy, "┼", white, Some(helm));
+            put(tx, body_dy - 1, "┃", white, None);
+            put(tx, body_dy - 2, "▼", white, None);
             let sy = body_dy - 2;
             let pulse = if anim_tick % 2 == 0 { 1 } else { 0 };
-            put(-4 - pulse, sy, "─", cyan, None);
-            put(-3, sy, "═", blade_glow, None);
-            put(-2, sy, "═", white, None);
-            put(-1, sy, "╬", white, None);
-            put(1, sy, "╬", white, None);
-            put(2, sy, "═", white, None);
-            put(3, sy, "═", blade_glow, None);
-            put(4 + pulse, sy, "─", cyan, None);
+            put(tx - 4 - pulse, sy, "─", cyan, None);
+            put(tx - 3, sy, "═", blade_glow, None);
+            put(tx - 2, sy, "═", white, None);
+            put(tx - 1, sy, "╬", white, None);
+            put(tx + 1, sy, "╬", white, None);
+            put(tx + 2, sy, "═", white, None);
+            put(tx + 3, sy, "═", blade_glow, None);
+            put(tx + 4 + pulse, sy, "─", cyan, None);
             if crouch {
-                put(-2, sy + 1, "*", blade_glow, None);
-                put(2, sy + 1, "*", blade_glow, None);
+                put(tx - 2, sy + 1, "*", blade_glow, None);
+                put(tx + 2, sy + 1, "*", blade_glow, None);
             }
         }
         KnightPose::Recoil => {
-            put(-3, ty, "▄", cape_edge, None);
-            put(3, ty, "─", armor, None);
-            put(4, ty, "┼", blade_glow, None);
-            put(5, ty + 1, "╱", white, None);
-            put(6, ty + 2, "╱", white, None);
-            put(7, ty + 3, "*", blade_glow, None);
+            put(tx - 3, ty, "▄", cape_edge, None);
+            put(tx + 3, ty, "─", armor, None);
+            put(tx + 4, ty, "┼", blade_glow, None);
+            put(tx + 5, ty + 1, "╱", white, None);
+            put(tx + 6, ty + 2, "╱", white, None);
+            put(tx + 7, ty + 3, "*", blade_glow, None);
         }
         KnightPose::Roar => {
-            put(-4, ty + 1, "╲", cape_edge, None);
-            put(-3, ty, "─", armor, None);
-            put(3, ty, "─", armor, None);
-            put(4, ty + 1, "╱", cape_edge, None);
+            put(tx - 4, ty + 1, "╲", cape_edge, None);
+            put(tx - 3, ty, "─", armor, None);
+            put(tx + 3, ty, "─", armor, None);
+            put(tx + 4, ty + 1, "╱", cape_edge, None);
             let float_y = if anim_tick % 2 == 0 { 1 } else { 0 };
-            put(5, body_dy + float_y + 2, "▲", blade_glow, None);
-            put(5, body_dy + float_y + 1, "┃", white, None);
-            put(5, body_dy + float_y, "┼", cyan, None);
-            put(-5, ty + 2 - float_y, "*", cyan, None);
-            put(5, ty + 3 - float_y, "*", blade_glow, None);
+            put(tx + 5, body_dy + float_y + 2, "▲", blade_glow, None);
+            put(tx + 5, body_dy + float_y + 1, "┃", white, None);
+            put(tx + 5, body_dy + float_y, "┼", cyan, None);
+            put(tx - 5, ty + 2 - float_y, "*", cyan, None);
+            put(tx + 5, ty + 3 - float_y, "*", blade_glow, None);
         }
     }
 
@@ -506,7 +520,7 @@ impl DarkFountainPlan {
                 vy: 0.0,
                 age: 0,
                 max_age: 1,
-                sym: "·",
+                sym: "'",
                 bright: false,
             })
             .collect();
@@ -807,9 +821,9 @@ impl DarkFountainPlan {
                             )
                         };
                         let sym = if r4 < 0.35 {
-                            "·"
+                            "'"
                         } else if r4 < 0.7 {
-                            "°"
+                            "+"
                         } else {
                             "*"
                         };

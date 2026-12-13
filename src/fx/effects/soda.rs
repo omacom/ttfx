@@ -1,6 +1,6 @@
 //! soda on the fx engine (old engine: effects/soda.rs).
 
-use crate::effects::soda::{GlassUpdate, SodaConfig, SodaPlan, OVERLAY_COUNT};
+use crate::effects::soda::{GlassUpdate, SodaConfig, SodaPlan, OVERLAY_COUNT, overlay_layer};
 use crate::engine::animation::ExistingColorHandling;
 use crate::engine::error::EngineError;
 use crate::engine::terminal::{CharacterFilter, CharacterSort};
@@ -87,9 +87,9 @@ impl Effect for Soda {
 
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
         self.overlay_slots.clear();
-        for _ in 0..OVERLAY_COUNT {
+        for i in 0..OVERLAY_COUNT {
             let slot = e.add_character(" ", offscreen);
-            e.set_layer(slot, 3);
+            e.set_layer(slot, overlay_layer(i) as i32);
             e.set_visible(slot, false);
             self.overlay_slots.push(slot);
         }

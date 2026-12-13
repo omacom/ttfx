@@ -77,6 +77,7 @@ impl Effect for Circles {
                     None,
                 )
             };
+            e.set_layer(slot, 2);
             e.set_visible(slot, false);
             self.chars.push((slot, colors));
             coords.push(input_coord);
@@ -97,7 +98,7 @@ impl Effect for Circles {
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
         for _ in 0..plan.cell_count() {
             let slot = e.add_character(" ", offscreen);
-            e.set_layer(slot, 2);
+            e.set_layer(slot, 1);
             e.set_visible(slot, false);
             self.bulb_slots.push(slot);
         }

@@ -110,24 +110,12 @@ fn new_effects_match_between_reference_and_fx_engines() {
         assert_ne!(mid, last, "effect '{effect}' froze too early");
 
         let last_plain = strip_ansi(last);
-        if effect == "mushroom" {
-            let non_ws = last_plain.chars().filter(|c| !c.is_whitespace()).count();
+        for logo_line in SAMPLE_LOGO.lines() {
+            let trimmed = logo_line.trim();
             assert!(
-                non_ws >= 350,
-                "mushroom final frame should have full sprouted letters, got {non_ws} chars"
+                last_plain.contains(trimmed),
+                "effect '{effect}' final frame missing logo line {trimmed:?}"
             );
-            assert!(
-                last_plain.contains('●'),
-                "mushroom final frame should have polka-dot spots on caps"
-            );
-        } else {
-            for logo_line in SAMPLE_LOGO.lines() {
-                let trimmed = logo_line.trim();
-                assert!(
-                    last_plain.contains(trimmed),
-                    "effect '{effect}' final frame missing logo line {trimmed:?}"
-                );
-            }
         }
     }
 }
@@ -209,17 +197,10 @@ fn new_effects_handle_small_inputs() {
             );
             let frames = parse_frames(&ref_out);
             let last_plain = strip_ansi(frames.last().unwrap());
-            if effect == "mushroom" {
-                assert!(
-                    last_plain.chars().any(|c| !c.is_whitespace()),
-                    "'mushroom' left small input {input:?} blank"
-                );
-            } else {
-                assert!(
-                    last_plain.contains(input),
-                    "'{effect}' did not finish with {input:?}"
-                );
-            }
+            assert!(
+                last_plain.contains(input),
+                "'{effect}' did not finish with {input:?}"
+            );
         }
     }
 }

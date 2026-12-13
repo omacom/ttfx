@@ -1,6 +1,6 @@
 //! Christmas-lights inspired circular effect: many distinct warm-white glowing
-//! circles light up one by one and twinkle like fairy lights, then surge in a
-//! bright white flash to reveal the crisp, fully filled letters.
+//! circles light up one by one and twinkle like fairy lights, then pulse and
+//! bloom outward into waves of light that smoothly reveal the final letters.
 
 use clap::Args;
 
@@ -25,7 +25,7 @@ pub struct CirclesConfig {
     #[arg(long = "circle-radius", default_value_t = 2.6, value_parser = parse_positive_float)]
     pub circle_radius: f64,
 
-    /// Bright pure-white incandescent core and flash color.
+    /// Bright pure-white incandescent core and bloom color.
     #[arg(long = "flash-color", default_value = "FFFFFF", value_parser = parse_color)]
     pub flash_color: Color,
 
@@ -82,11 +82,11 @@ pub(crate) struct CirclesFrame {
 struct BulbCellSpec {
     coord: Coord,
     sym: &'static str,
-    /// 0.0 = bright bulb core, 1.0 = warm outer rim.
     radial: f64,
 }
 
 struct LightCircle {
+    center: Coord,
     start_frame: usize,
     bloom_frames: usize,
     twinkle_phase: f64,
@@ -100,16 +100,20 @@ pub(crate) struct CirclesPlan {
     circles: Vec<LightCircle>,
     cells: Vec<BulbCell>,
     prev_cells: Vec<BulbCell>,
+    /// Aspect-corrected distance from each input char to its nearest circle center.
+    char_min_dist: Vec<f64>,
+    max_char_dist: f64,
     final_rgb: Vec<[u8; 3]>,
+    text_lit_at: Vec<Option<usize>>,
     text_rendered: Vec<Option<Color>>,
-    text_visible: bool,
     flash_rgb: [u8; 3],
     mid_rgb: [u8; 3],
     warm_rgb: [u8; 3],
     settle_frames: usize,
-    flash_start_frame: usize,
-    flash_peak_frame: usize,
-    flash_fade_end_frame: usize,
+    pulse_start_frame: usize,
+    bloom_start_frame: usize,
+    bloom_end_frame: usize,
+    text_cool_frames: usize,
     total_frames: usize,
     fps: f64,
     frame: usize,
@@ -153,7 +157,7 @@ fn aspect_distance(a: Coord, b: Coord) -> f64 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// 4x3 round bulb (56x56 px at 1:2 terminal cell aspect — true 1:1 circle).
+/// 4x3 round bulb (56x56 px at 1:2 terminal cell aspect).
 const LARGE_CIRCLE: [(i64, i64, &str, f64); 8] = [
     (0, 1, "▄", 0.85),
     (1, 1, "▄", 0.85),
@@ -234,12 +238,13 @@ impl CirclesPlan {
         let intro_delay = ((0.18 * fps).round() as usize).max(1);
         let bloom_frames = ((0.14 * fps).round() as usize).max(2);
         let settle_frames = ((0.30 * fps).round() as usize).max(3);
-        let twinkle_pause = ((0.85 * fps).round() as usize).max(4);
-        let flash_rise = ((0.18 * fps).round() as usize).max(2);
-        let flash_fade = ((0.50 * fps).round() as usize).max(4);
-        let final_hold = ((1.65 * fps).round() as usize).max(3);
+        let twinkle_pause = ((0.50 * fps).round() as usize).max(3);
+        let pulse_dur = ((0.95 * fps).round() as usize).max(6);
+        let expand_dur = ((0.90 * fps).round() as usize).max(6);
+        let text_cool_frames = ((0.55 * fps).round() as usize).max(4);
+        let final_hold = ((1.50 * fps).round() as usize).max(3);
 
-        let target_reveal_secs = (0.6 + circle_count as f64 * 0.14).clamp(1.6, 3.8);
+        let target_reveal_secs = (0.6 + circle_count as f64 * 0.13).clamp(1.5, 3.4);
         let reveal_span = ((target_reveal_secs * fps).round() as usize).max(circle_count);
 
         let mut specs = Vec::new();
@@ -273,12 +278,13 @@ impl CirclesPlan {
             if specs.len() == cell_start && canvas.coord_is_in_canvas(center) {
                 specs.push(BulbCellSpec {
                     coord: center,
-                    sym: "●",
+                    sym: "█",
                     radial: 0.0,
                 });
             }
 
             circles.push(LightCircle {
+                center,
                 start_frame,
                 bloom_frames,
                 twinkle_phase,
@@ -288,14 +294,28 @@ impl CirclesPlan {
             });
         }
 
+        // Compute distance from every letter character to its nearest Christmas-light circle center
+        // so the pulsing circles smoothly expand and wash light across every letter!
+        let mut char_min_dist = vec![0.0f64; n];
+        let mut max_char_dist = 1.0f64;
+        for (idx, &coord) in coords.iter().enumerate() {
+            let d = circles
+                .iter()
+                .map(|c| aspect_distance(coord, c.center))
+                .fold(f64::INFINITY, f64::min);
+            let d = if d.is_finite() { d } else { 0.0 };
+            char_min_dist[idx] = d;
+            max_char_dist = max_char_dist.max(d);
+        }
+
         let all_placed_frame = circles
             .last()
             .map(|c| c.start_frame + c.bloom_frames + settle_frames)
             .unwrap_or(intro_delay);
-        let flash_start_frame = all_placed_frame + twinkle_pause;
-        let flash_peak_frame = flash_start_frame + flash_rise;
-        let flash_fade_end_frame = flash_peak_frame + flash_fade;
-        let total_frames = flash_fade_end_frame + final_hold;
+        let pulse_start_frame = all_placed_frame + twinkle_pause;
+        let bloom_start_frame = pulse_start_frame + pulse_dur;
+        let bloom_end_frame = bloom_start_frame + expand_dur;
+        let total_frames = bloom_end_frame + text_cool_frames + final_hold;
 
         let flash_rgb = color_rgb(&config.flash_color);
         let warm_rgb = color_rgb(&config.warm_color);
@@ -326,16 +346,19 @@ impl CirclesPlan {
             circles,
             cells,
             prev_cells,
+            char_min_dist,
+            max_char_dist,
             final_rgb,
+            text_lit_at: vec![None; n],
             text_rendered: vec![None; n],
-            text_visible: false,
             flash_rgb,
             mid_rgb,
             warm_rgb,
             settle_frames,
-            flash_start_frame,
-            flash_peak_frame,
-            flash_fade_end_frame,
+            pulse_start_frame,
+            bloom_start_frame,
+            bloom_end_frame,
+            text_cool_frames,
             total_frames,
             fps,
             frame: 0,
@@ -355,14 +378,19 @@ impl CirclesPlan {
 
         let t_secs = f as f64 / self.fps;
         let mut text_updates = Vec::new();
+        let warm_dim = lerp_rgb_arr([60, 42, 18], self.warm_rgb, 0.45);
 
-        if f < self.flash_peak_frame {
-            // Phase 1 & 2a: circles light up one by one, twinkle, then surge bright white!
-            let surge = if f >= self.flash_start_frame {
-                let rise = (self.flash_peak_frame - self.flash_start_frame).max(1) as f64;
-                ((f - self.flash_start_frame + 1) as f64 / rise).clamp(0.0, 1.0)
+        if f < self.bloom_start_frame {
+            // Phase 1 & 2: circles blink on one by one, twinkle, then perform 2 rhythmic
+            // breathing warm-white pulses before expanding into the letters!
+            let pulse_wave = if f >= self.pulse_start_frame {
+                let span = (self.bloom_start_frame - self.pulse_start_frame).max(1) as f64;
+                let p = ((f - self.pulse_start_frame) as f64 / span).clamp(0.0, 1.0);
+                // Two smooth pulses rising stronger into the bloom: 0 -> 1 -> 0.25 -> 1.0
+                let osc = ((p * std::f64::consts::TAU * 1.75).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+                Some((p, osc))
             } else {
-                0.0
+                None
             };
 
             for circle in &self.circles {
@@ -376,11 +404,17 @@ impl CirclesPlan {
 
                 for i in circle.cell_start..(circle.cell_start + circle.cell_len) {
                     let spec = &self.specs[i];
-                    let visible = surge > 0.0 || bloom_frac >= spec.radial * 0.7;
+                    let visible = pulse_wave.is_some() || bloom_frac >= spec.radial * 0.7;
                     if !visible {
                         continue;
                     }
-                    let base_rgb = if age < self.settle_frames {
+                    let rgb = if let Some((p, osc)) = pulse_wave {
+                        // Synchronized warm-white Christmas-light heartbeat building into pure light!
+                        let low = lerp_rgb_arr(warm_dim, self.warm_rgb, 0.35 + p * 0.45);
+                        let high = lerp_rgb_arr(self.mid_rgb, self.flash_rgb, (0.55 + p * 0.45).min(1.0));
+                        let mixed = lerp_rgb_arr(low, high, osc);
+                        lerp_rgb_arr(mixed, self.flash_rgb, (p * p) * 0.65)
+                    } else if age < self.settle_frames {
                         let t = age as f64 / self.settle_frames as f64;
                         let rim_target = lerp_rgb_arr(self.mid_rgb, self.warm_rgb, spec.radial);
                         let core_start =
@@ -391,44 +425,58 @@ impl CirclesPlan {
                         let boost = sparkle * (1.0 - spec.radial * 0.35);
                         lerp_rgb_arr(base, self.flash_rgb, boost * 0.9)
                     };
-                    // Surge every circle to pure dazzling white right before the reveal!
-                    let rgb = if surge > 0.0 {
-                        lerp_rgb_arr(base_rgb, self.flash_rgb, surge * surge)
-                    } else {
-                        base_rgb
-                    };
 
                     self.cells[i].visible = true;
                     self.cells[i].color = Color::from_rgb(rgb[0], rgb[1], rgb[2]);
                 }
             }
         } else {
-            // Phase 2b & 3: flash peak reveals the real crisp letters while orbs disappear!
-            for cell in &mut self.cells {
-                cell.visible = false;
+            // Phase 3: Each pulsing circle blooms outward — waves of bright white light
+            // progressively wash from every circle center across the letters, while the
+            // orbs dissolve smoothly from outer rim inward so there is zero hard cut!
+            let expand_span = (self.bloom_end_frame - self.bloom_start_frame).max(1) as f64;
+            let expand_t = ((f - self.bloom_start_frame) as f64 / expand_span).clamp(0.0, 1.0);
+            let eased_expand = 1.0 - (1.0 - expand_t) * (1.0 - expand_t);
+            let current_wave_r = eased_expand * (self.max_char_dist + 0.5);
+
+            // Smoothly dissolve the orb overlays as the expanding wave of lit letters overtakes them.
+            let orb_fade_t = (expand_t * 1.45).clamp(0.0, 1.0);
+            for (i, spec) in self.specs.iter().enumerate() {
+                // Outer rim cells fade out smoothly as light expands past them, then cores melt away.
+                let cutoff = 1.0 - spec.radial * 0.55;
+                if orb_fade_t < cutoff {
+                    let local_fade = (orb_fade_t / cutoff.max(0.01)).clamp(0.0, 1.0);
+                    let rgb = lerp_rgb_arr(self.flash_rgb, [24, 20, 14], local_fade * local_fade);
+                    self.cells[i].visible = true;
+                    self.cells[i].color = Color::from_rgb(rgb[0], rgb[1], rgb[2]);
+                } else {
+                    self.cells[i].visible = false;
+                }
             }
 
-            if f < self.flash_fade_end_frame {
-                let span = (self.flash_fade_end_frame - self.flash_peak_frame).max(1) as f64;
-                let t = ((f - self.flash_peak_frame) as f64 / span).clamp(0.0, 1.0);
-                let eased = t * t;
-                for idx in 0..self.final_rgb.len() {
-                    let rgb = lerp_rgb_arr(self.flash_rgb, self.final_rgb[idx], eased);
-                    let color = Color::from_rgb(rgb[0], rgb[1], rgb[2]);
-                    if !self.text_visible || self.text_rendered[idx] != Some(color) {
-                        self.text_rendered[idx] = Some(color);
-                        text_updates.push(TextUpdate::ShowColor(idx, color));
-                    }
+            // Light up every letter character smoothly as the expanding circular light waves reach it!
+            for idx in 0..self.final_rgb.len() {
+                if self.text_lit_at[idx].is_none()
+                    && (self.char_min_dist[idx] <= current_wave_r || f >= self.bloom_end_frame)
+                {
+                    self.text_lit_at[idx] = Some(f);
                 }
-                self.text_visible = true;
-            } else {
-                for idx in 0..self.final_rgb.len() {
-                    if !self.text_visible || self.text_rendered[idx].is_some() {
+
+                if let Some(lit_at) = self.text_lit_at[idx] {
+                    let age = f.saturating_sub(lit_at);
+                    if age < self.text_cool_frames {
+                        let t = age as f64 / self.text_cool_frames as f64;
+                        let rgb = lerp_rgb_arr(self.flash_rgb, self.final_rgb[idx], t * t);
+                        let color = Color::from_rgb(rgb[0], rgb[1], rgb[2]);
+                        if self.text_rendered[idx] != Some(color) {
+                            self.text_rendered[idx] = Some(color);
+                            text_updates.push(TextUpdate::ShowColor(idx, color));
+                        }
+                    } else if self.text_rendered[idx].is_some() {
                         self.text_rendered[idx] = None;
                         text_updates.push(TextUpdate::RestoreFinal(idx));
                     }
                 }
-                self.text_visible = true;
             }
         }
 
@@ -535,6 +583,7 @@ impl Effect for Circles {
                     None,
                 )
             };
+            ctx.terminal.arena[id.0 as usize].layer = 2;
             ctx.terminal.set_character_visibility(id, false);
             self.chars.push((id, colors));
             coords.push(input_coord);
@@ -556,7 +605,7 @@ impl Effect for Circles {
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
         for _ in 0..plan.cell_count() {
             let id = ctx.terminal.add_character(" ", offscreen);
-            ctx.terminal.arena[id.0 as usize].layer = 2;
+            ctx.terminal.arena[id.0 as usize].layer = 1;
             ctx.terminal.set_character_visibility(id, false);
             self.bulb_ids.push(id);
         }

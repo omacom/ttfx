@@ -81,10 +81,23 @@ pub(crate) struct SodaFrame {
     pub overlay_updates: Vec<(usize, ParticleCell)>,
 }
 
-const CAN_CELL_COUNT: usize = 160;
-const STREAM_POOL_COUNT: usize = 30;
+const CAN_CELL_COUNT: usize = 240;
+const STREAM_POOL_COUNT: usize = 32;
 const SPLASH_POOL_COUNT: usize = 26;
 pub(crate) const OVERLAY_COUNT: usize = CAN_CELL_COUNT + STREAM_POOL_COUNT + SPLASH_POOL_COUNT;
+
+/// Layer ordering for overlay cells: the 3D can renders cleanly in front of
+/// the cola stream and splash droplets so upward splashes never punch holes
+/// through the can silhouette.
+pub(crate) fn overlay_layer(i: usize) -> i64 {
+    if i < CAN_CELL_COUNT {
+        4
+    } else if i < CAN_CELL_COUNT + STREAM_POOL_COUNT {
+        3
+    } else {
+        2
+    }
+}
 
 fn color_rgb(color: &Color) -> [u8; 3] {
     let hex = color.rgb_color.as_bytes();
@@ -213,13 +226,15 @@ struct SplashDrop {
     is_foam: bool,
 }
 
-/// Spout offset from `(can_x, can_y)` in cell coordinates for the ~45%-larger
-/// tilted cylindrical soda can.
-const SPOUT_DX: f64 = 8.5;
-const SPOUT_DY: f64 = -3.0;
+/// Spout offset from `(can_x, can_y)` in cell coordinates for the large 3D
+/// tilted cylindrical aluminum soda can.
+const SPOUT_DX: f64 = 10.5;
+const SPOUT_DY: f64 = -3.5;
 
-/// Large (~45% bigger than before: ~20 cols x 10 rows), realistically shaped
-/// 3D-shaded cylindrical aluminum soda can tilted down-right to pour.
+/// Large (~25x13 cells), realistically shaped 3D-shaded cylindrical aluminum
+/// soda can with continuous Phong specular lighting, elliptical metallic lid
+/// with recessed opening & pull-tab, tapered brushed-aluminum neck, rounded
+/// base bevel, and half-block anti-aliased edges.
 fn tilted_can_cells(
     can_x: i64,
     can_y: i64,
@@ -228,114 +243,143 @@ fn tilted_can_cells(
     canvas: &Canvas,
 ) -> [ParticleCell; CAN_CELL_COUNT] {
     let base_rgb = color_rgb(&can_color);
-    let can_hi = lerp_rgb(base_rgb, [255, 200, 200], 0.42);
-    let can_mid_hi = lerp_rgb(base_rgb, [255, 160, 160], 0.18);
-    let can_sh = lerp_rgb(base_rgb, [24, 4, 4], 0.42);
-    let can_deep = lerp_rgb(base_rgb, [14, 2, 2], 0.62);
-    let silver = Color::from_rgb(203, 213, 225);
-    let silver_hi = Color::from_rgb(245, 248, 252);
-    let silver_sh = Color::from_rgb(130, 144, 164);
-    let white = Color::from_rgb(255, 255, 255);
-    let opening = Color::from_rgb(22, 16, 14);
+    let silver_base = [194u8, 206, 220];
+    let white_rgb = [255u8, 255, 255];
+    let dark_steel = [68u8, 80, 96];
+    let opening = Color::from_rgb(20, 14, 12);
 
     let blank = ParticleCell {
         coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
         sym: " ",
-        fg: silver,
+        fg: Color::from_rgb(203, 213, 225),
         bg: None,
         visible: false,
     };
     let mut out = [blank; CAN_CELL_COUNT];
     let mut count = 0usize;
 
-    // Axis tilted ~36° downward-right (31° when gliding between glasses).
-    let angle = if pouring { -0.64f64 } else { -0.52f64 };
+    let angle = if pouring { -0.62f64 } else { -0.48f64 };
     let cos_a = angle.cos();
     let sin_a = angle.sin();
-    let half_len = 9.4f64;
-    let body_r = 4.65f64;
+    let half_len = 11.4f64;
+    let body_r = 5.65f64;
 
-    // Sample in aspect-corrected space (y * 2.0) across a 22x12 bounding box.
-    for dy in -5i64..=6i64 {
-        for dx in -11i64..=11i64 {
+    // Helper: sample whether point `(px, py)` (aspect-corrected) lies inside the can silhouette,
+    // returning `(u, v, max_r)` if inside.
+    let eval = |px: f64, py: f64| -> Option<(f64, f64, f64)> {
+        let u = px * cos_a + py * sin_a;
+        let v = -px * sin_a + py * cos_a;
+        if u < -half_len || u > half_len + 1.2 {
+            return None;
+        }
+        // Elliptical curved end-cap at bottom (-half_len) and visible 3D elliptical lid at top (+half_len)!
+        let max_r = if u < -half_len + 1.9 {
+            // Rounded tucked-in bottom aluminum base bevel
+            let t = ((u + half_len) / 1.9).clamp(0.0, 1.0);
+            body_r * (0.70 + 0.30 * t.sqrt())
+        } else if u <= half_len - 2.8 {
+            // Straight cylindrical body
+            body_r
+        } else if u <= half_len - 0.6 {
+            // Smoothly tapered aluminum shoulder/neck narrowing toward the top rim!
+            let t = ((u - (half_len - 2.8)) / 2.2).clamp(0.0, 1.0);
+            body_r * (1.0 - 0.22 * t * t)
+        } else {
+            // Visible 3D elliptical lid rim face facing down-right!
+            let t = ((u - (half_len - 0.6)) / 1.8).clamp(0.0, 1.0);
+            let lid_r = body_r * 0.78;
+            lid_r * (1.0 - t * t).max(0.0).sqrt()
+        };
+        if v.abs() <= max_r && max_r > 0.1 {
+            Some((u, v, max_r))
+        } else {
+            None
+        }
+    };
+
+    // Shade an interior point `(u, v, max_r)` using true 3D cylindrical surface normals!
+    let shade = |u: f64, v: f64, max_r: f64| -> Color {
+        let vn = (v / max_r.max(0.1)).clamp(-1.0, 1.0);
+        // Surface normal angle on cylinder cross-section: nz faces viewer, ny faces up-left.
+        let nz = (1.0 - vn * vn).max(0.0).sqrt();
+        // Light source above-front-left gives a glossy curved cylindrical highlight + bounce light!
+        let ndotl = (vn * 0.62 + nz * 0.78).clamp(0.0, 1.0);
+        let spec = (vn * 0.80 + nz * 0.60).clamp(0.0, 1.0).powf(10.0);
+        // Subtle rim bounce light at bottom underside so the cylinder visibly wraps in 3D.
+        let bounce = ((-vn - 0.55).max(0.0) / 0.45).clamp(0.0, 1.0) * 0.18;
+
+        let is_lid_face = u > half_len - 0.6;
+        let is_lid_rim = u > half_len - 0.95 && u <= half_len - 0.45;
+        let is_neck = u > half_len - 2.8 && u <= half_len - 0.6;
+        let is_bottom_rim = u < -half_len + 1.85;
+
+        if is_lid_face {
+            // Recessed metallic lid interior with dark oval drinking spout near the lower edge + pull-tab!
+            let spout_dist = ((u - (half_len + 0.15)) / 0.75).hypot((vn + 0.44) / 0.34);
+            let tab_dist = ((u - (half_len + 0.05)) / 0.55).hypot((vn - 0.25) / 0.28);
+            if spout_dist < 1.0 {
+                return opening;
+            }
+            if tab_dist < 0.75 {
+                return Color::from_rgb(245, 249, 255);
+            }
+            let rim_edge = (v.abs() / max_r.max(0.1)) > 0.76 || is_lid_rim;
+            if rim_edge {
+                lerp_rgb(dark_steel, white_rgb, (0.55 + ndotl * 0.45).min(1.0))
+            } else {
+                lerp_rgb(dark_steel, silver_base, 0.35 + ndotl * 0.55)
+            }
+        } else if is_neck || is_bottom_rim {
+            // Brushed aluminum neck & base bevel with sharp metallic specular streak!
+            let lit = lerp_rgb(dark_steel, silver_base, (0.25 + ndotl * 0.75 + bounce).min(1.0));
+            lerp_rgb(color_rgb(&lit), white_rgb, spec * 0.92)
+        } else {
+            // Cylindrical crimson soda label with wrapped white wave ribbon & 3D shading!
+            let wave_v = (u * 0.42).sin() * 1.35 * nz.max(0.45);
+            let on_ribbon = (v - wave_v).abs() < 0.85;
+            let on_pin = (v - (wave_v - 1.75)).abs() < 0.26;
+            let surface_rgb = if on_ribbon || on_pin {
+                white_rgb
+            } else {
+                base_rgb
+            };
+            let shadow_rgb = if on_ribbon || on_pin {
+                [135u8, 140, 152]
+            } else {
+                [38u8, 5, 6]
+            };
+            let diffuse = lerp_rgb(shadow_rgb, surface_rgb, (0.18 + ndotl * 0.82 + bounce).min(1.0));
+            lerp_rgb(color_rgb(&diffuse), white_rgb, spec * 0.72)
+        }
+    };
+
+    // Anti-aliased sub-row sampling: each cell tests its upper half (dy*2 + 0.5) and lower half (dy*2 - 0.5)!
+    for dy in -6i64..=7i64 {
+        for dx in -13i64..=13i64 {
             if count >= CAN_CELL_COUNT {
                 break;
             }
-            let px = dx as f64;
-            let py = dy as f64 * 2.0;
-
-            // Project into cylinder local frame: u along length (-base .. +lid), v perpendicular.
-            let u = px * cos_a + py * sin_a;
-            let v = -px * sin_a + py * cos_a;
-
-            if u < -half_len || u > half_len {
-                continue;
-            }
-
-            // Realistic aluminum can profile: slight taper at bottom base and steeper taper at top neck!
-            let max_r = if u < -half_len + 1.5 {
-                let t = (u + half_len) / 1.5;
-                body_r * (0.78 + 0.22 * t.sqrt())
-            } else if u > half_len - 2.6 {
-                let t = (half_len - u) / 2.6;
-                body_r * (0.74 + 0.26 * t.clamp(0.0, 1.0))
-            } else {
-                body_r
-            };
-
-            if v.abs() > max_r {
-                continue;
-            }
-
             let coord = Coord::new(can_x + dx, can_y + dy);
             if !canvas.coord_is_in_canvas(coord) {
                 continue;
             }
+            let px = dx as f64;
+            let top_hit = eval(px, dy as f64 * 2.0 + 0.5);
+            let bot_hit = eval(px, dy as f64 * 2.0 - 0.5);
 
-            let vn = v / max_r.max(0.1); // -1.0 (bottom underside) .. +1.0 (top lit side)
-            let is_bottom_rim = u < -half_len + 1.55;
-            let is_neck = u > half_len - 2.55 && u <= half_len - 0.85;
-            let is_lid = u > half_len - 0.85;
-
-            let (sym, fg, bg) = if is_lid {
-                // Metallic top lid rim + dark oval pouring spout on the lower lip!
-                if vn < -0.15 && vn > -0.78 {
-                    ("█", opening, None)
-                } else if vn > 0.25 {
-                    ("█", silver_hi, None)
-                } else {
-                    ("█", silver_sh, None)
+            let (sym, fg, bg) = match (top_hit, bot_hit) {
+                (Some((ut, vt, rt)), Some((ub, vb, rb))) => {
+                    let ct = shade(ut, vt, rt);
+                    let cb = shade(ub, vb, rb);
+                    if ct == cb {
+                        ("█", ct, None)
+                    } else {
+                        ("▀", ct, Some(cb))
+                    }
                 }
-            } else if is_neck || is_bottom_rim {
-                // Brushed aluminum tapered neck & rounded bottom base with 3D cylindrical sheen.
-                let col = if vn > 0.42 {
-                    silver_hi
-                } else if vn > -0.25 {
-                    silver
-                } else {
-                    silver_sh
-                };
-                ("█", col, None)
-            } else {
-                // Cylindrical crimson label with classic flowing white wave ribbon & 3D shading!
-                let wave_v = (u * 0.48).sin() * 1.15;
-                let on_ribbon = (v - wave_v).abs() < 0.78;
-                let on_thin_accent = (v - (wave_v - 1.55)).abs() < 0.28;
-                if on_ribbon {
-                    ("█", white, None)
-                } else if on_thin_accent {
-                    ("▀", white, Some(can_color))
-                } else if vn > 0.58 {
-                    ("█", can_hi, None)
-                } else if vn > 0.22 {
-                    ("█", can_mid_hi, None)
-                } else if vn > -0.32 {
-                    ("█", can_color, None)
-                } else if vn > -0.68 {
-                    ("█", can_sh, None)
-                } else {
-                    ("█", can_deep, None)
-                }
+                (Some((ut, vt, rt)), None) => ("▀", shade(ut, vt, rt), None),
+                (None, Some((ub, vb, rb))) => ("▄", shade(ub, vb, rb), None),
+                (None, None) => continue,
             };
 
             out[count] = ParticleCell {
@@ -398,10 +442,10 @@ impl SodaPlan {
         let raw_glasses = build_letter_glasses(coords);
         let num_glasses = raw_glasses.len().max(1);
 
-        let can_y = (canvas.text_top + 9)
+        let can_y = (canvas.text_top + 10)
             .min(canvas.top - 5)
             .max(canvas.text_top + 4) as f64;
-        let can_lead_x = 16.5f64;
+        let can_lead_x = 18.5f64;
 
         let entry_frames = ((0.45 * fps).round() as usize).max(4);
         let flight_frames = ((0.20 * fps).round() as usize).max(3);
@@ -496,7 +540,7 @@ impl SodaPlan {
                 vy: 0.0,
                 age: 0,
                 max_age: 1,
-                sym: "·",
+                sym: "'",
                 is_foam: false,
             })
             .collect();
@@ -639,7 +683,7 @@ impl SodaPlan {
 
             let arc_lift = 1.6f64;
             let phase = (f as f64 * 0.35) % 1.0;
-            let stream_syms = ["█", "▓", "●", "▒", "°"];
+            let stream_syms = ["█", "▓", "▒", "▓", "░"];
 
             if pouring_vessel == Some(v_idx) || tail_u < 1.0 {
                 for s in 0..STREAM_POOL_COUNT {
@@ -688,11 +732,11 @@ impl SodaPlan {
                         let r3 = self.next_rand();
                         let r4 = self.next_rand();
                         let sym = if r3 < 0.35 {
-                            "°"
-                        } else if r3 < 0.7 {
-                            "·"
-                        } else {
                             "'"
+                        } else if r3 < 0.7 {
+                            ","
+                        } else {
+                            "."
                         };
                         self.splashes[i] = SplashDrop {
                             active: true,
@@ -943,9 +987,9 @@ impl Effect for Soda {
         let canvas = ctx.terminal.canvas.clone();
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
         self.overlay_ids.clear();
-        for _ in 0..OVERLAY_COUNT {
+        for i in 0..OVERLAY_COUNT {
             let id = ctx.terminal.add_character(" ", offscreen);
-            ctx.terminal.arena[id.0 as usize].layer = 3;
+            ctx.terminal.arena[id.0 as usize].layer = overlay_layer(i);
             ctx.terminal.set_character_visibility(id, false);
             self.overlay_ids.push(id);
         }
