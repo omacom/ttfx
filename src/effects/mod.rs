@@ -5,6 +5,7 @@ pub mod common;
 pub mod beams;
 pub mod binarypath;
 pub mod blackhole;
+pub mod blaze;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
@@ -31,6 +32,7 @@ pub mod rain;
 pub mod random_sequence;
 pub mod rings;
 pub mod scattered;
+pub mod shatter;
 pub mod slice;
 pub mod slide;
 pub mod smoke;
@@ -43,6 +45,7 @@ pub mod sweep;
 pub mod synthgrid;
 pub mod temmie;
 pub mod thunderstorm;
+pub mod typewriter;
 pub mod unstable;
 pub mod vhstape;
 pub mod waves;
@@ -60,6 +63,8 @@ pub enum EffectCommand {
     Binarypath(binarypath::BinaryPathConfig),
     /// Characters are consumed by a black hole and explode outwards.
     Blackhole(blackhole::BlackholeConfig),
+    /// The text catches fire with roaring flames, then stops burning and cools cleanly back down.
+    Blaze(blaze::BlazeConfig),
     /// Characters are bouncy balls falling from the top of the canvas.
     Bouncyballs(bouncyballs::BouncyBallsConfig),
     /// Characters are formed into bubbles that float down and pop.
@@ -112,6 +117,8 @@ pub enum EffectCommand {
     Rings(rings::RingsConfig),
     /// Text is scattered across the canvas and moves into position.
     Scattered(scattered::ScatteredConfig),
+    /// Fracture lines crack across the text before it shatters into bouncing shards and rebuilds itself.
+    Shatter(shatter::ShatterConfig),
     /// Slices the input in half and slides it into place from opposite directions.
     Slice(slice::SliceConfig),
     /// Slide characters into view from outside the terminal.
@@ -136,6 +143,8 @@ pub enum EffectCommand {
     Temmie(temmie::TemmieConfig),
     /// Create a thunderstorm in the terminal.
     Thunderstorm(thunderstorm::ThunderstormConfig),
+    /// Types out the text letter-by-letter with a blinking terminal cursor and phosphor keystroke flash.
+    Typewriter(typewriter::TypewriterConfig),
     /// Spawn characters jumbled, explode them to the edge of the canvas, then reassemble them in the correct layout.
     Unstable(unstable::UnstableConfig),
     /// Lines of characters glitch left and right and lose detail like an old VHS tape.
@@ -152,6 +161,7 @@ impl EffectCommand {
             EffectCommand::Beams(config) => Box::new(beams::Beams::new(config.clone())),
             EffectCommand::Binarypath(config) => Box::new(binarypath::BinaryPath::new(config.clone())),
             EffectCommand::Blackhole(config) => Box::new(blackhole::Blackhole::new(config.clone())),
+            EffectCommand::Blaze(config) => Box::new(blaze::Blaze::new(config.clone())),
             EffectCommand::Bouncyballs(config) => Box::new(bouncyballs::BouncyBalls::new(config.clone())),
             EffectCommand::Bubbles(config) => Box::new(bubbles::Bubbles::new(config.clone())),
             EffectCommand::Burn(config) => Box::new(burn::Burn::new(config.clone())),
@@ -178,6 +188,7 @@ impl EffectCommand {
             EffectCommand::Randomsequence(config) => Box::new(random_sequence::RandomSequence::new(config.clone())),
             EffectCommand::Rings(config) => Box::new(rings::Rings::new(config.clone())),
             EffectCommand::Scattered(config) => Box::new(scattered::Scattered::new(config.clone())),
+            EffectCommand::Shatter(config) => Box::new(shatter::Shatter::new(config.clone())),
             EffectCommand::Slice(config) => Box::new(slice::Slice::new(config.clone())),
             EffectCommand::Slide(config) => Box::new(slide::Slide::new(config.clone())),
             EffectCommand::Smoke(config) => Box::new(smoke::Smoke::new(config.clone())),
@@ -190,6 +201,7 @@ impl EffectCommand {
             EffectCommand::Synthgrid(config) => Box::new(synthgrid::SynthGrid::new(config.clone())),
             EffectCommand::Temmie(config) => Box::new(temmie::Temmie::new(config.clone())),
             EffectCommand::Thunderstorm(config) => Box::new(thunderstorm::Thunderstorm::new(config.clone())),
+            EffectCommand::Typewriter(config) => Box::new(typewriter::Typewriter::new(config.clone())),
             EffectCommand::Unstable(config) => Box::new(unstable::Unstable::new(config.clone())),
             EffectCommand::Vhstape(config) => Box::new(vhstape::VhsTape::new(config.clone())),
             EffectCommand::Waves(config) => Box::new(waves::Waves::new(config.clone())),
@@ -202,6 +214,7 @@ impl EffectCommand {
             EffectCommand::Beams(_) => "beams",
             EffectCommand::Binarypath(_) => "binarypath",
             EffectCommand::Blackhole(_) => "blackhole",
+            EffectCommand::Blaze(_) => "blaze",
             EffectCommand::Bouncyballs(_) => "bouncyballs",
             EffectCommand::Bubbles(_) => "bubbles",
             EffectCommand::Burn(_) => "burn",
@@ -228,6 +241,7 @@ impl EffectCommand {
             EffectCommand::Randomsequence(_) => "randomsequence",
             EffectCommand::Rings(_) => "rings",
             EffectCommand::Scattered(_) => "scattered",
+            EffectCommand::Shatter(_) => "shatter",
             EffectCommand::Slice(_) => "slice",
             EffectCommand::Slide(_) => "slide",
             EffectCommand::Smoke(_) => "smoke",
@@ -240,6 +254,7 @@ impl EffectCommand {
             EffectCommand::Synthgrid(_) => "synthgrid",
             EffectCommand::Temmie(_) => "temmie",
             EffectCommand::Thunderstorm(_) => "thunderstorm",
+            EffectCommand::Typewriter(_) => "typewriter",
             EffectCommand::Unstable(_) => "unstable",
             EffectCommand::Vhstape(_) => "vhstape",
             EffectCommand::Waves(_) => "waves",

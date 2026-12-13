@@ -88,7 +88,18 @@ fn parse_frames(dump: &[u8]) -> Vec<String> {
 
 #[test]
 fn new_effects_match_between_reference_and_fx_engines() {
-    for effect in ["circles", "darkfountain", "temmie", "mushroom", "neon", "hangman", "soda"] {
+    for effect in [
+        "blaze",
+        "circles",
+        "darkfountain",
+        "hangman",
+        "mushroom",
+        "neon",
+        "shatter",
+        "soda",
+        "temmie",
+        "typewriter",
+    ] {
         let ref_out = run_parity_dump(effect, "0", SAMPLE_LOGO, "77");
         let fx_out = run_parity_dump(effect, "force", SAMPLE_LOGO, "77");
         assert!(
@@ -106,7 +117,7 @@ fn new_effects_match_between_reference_and_fx_engines() {
         let first = frames.first().unwrap();
         let mid = &frames[frames.len() / 2];
         let last = frames.last().unwrap();
-        assert_ne!(first, last, "effect '{effect}' did not animate");
+        assert_ne!(mid, first, "effect '{effect}' did not animate from initial state");
         assert_ne!(mid, last, "effect '{effect}' froze too early");
 
         let last_plain = strip_ansi(last);
@@ -187,7 +198,18 @@ fn hangman_draws_gallows_and_body_parts_for_mistakes() {
 
 #[test]
 fn new_effects_handle_small_inputs() {
-    for effect in ["circles", "darkfountain", "temmie", "mushroom", "neon", "hangman", "soda"] {
+    for effect in [
+        "blaze",
+        "circles",
+        "darkfountain",
+        "hangman",
+        "mushroom",
+        "neon",
+        "shatter",
+        "soda",
+        "temmie",
+        "typewriter",
+    ] {
         for input in ["X", "OMARCHY"] {
             let ref_out = run_parity_dump(effect, "0", input, "5");
             let fx_out = run_parity_dump(effect, "force", input, "5");

@@ -4,6 +4,7 @@
 pub mod beams;
 pub mod binarypath;
 pub mod blackhole;
+pub mod blaze;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
@@ -30,6 +31,7 @@ pub mod rain;
 pub mod randomsequence;
 pub mod rings;
 pub mod scattered;
+pub mod shatter;
 pub mod slice;
 pub mod slide;
 pub mod smoke;
@@ -42,6 +44,7 @@ pub mod sweep;
 pub mod synthgrid;
 pub mod temmie;
 pub mod thunderstorm;
+pub mod typewriter;
 pub mod unstable;
 pub mod vhstape;
 pub mod waves;
@@ -74,6 +77,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Blackhole(config) => {
             Some(Box::new(blackhole::Blackhole::new(config.clone())))
         }
+        EffectCommand::Blaze(config) => Some(Box::new(blaze::Blaze::new(config.clone()))),
         EffectCommand::Errorcorrect(config) => {
             Some(Box::new(errorcorrect::ErrorCorrect::new(config.clone())))
         }
@@ -105,6 +109,9 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Thunderstorm(config) => {
             Some(Box::new(thunderstorm::Thunderstorm::new(config.clone())))
         }
+        EffectCommand::Typewriter(config) => {
+            Some(Box::new(typewriter::Typewriter::new(config.clone())))
+        }
         EffectCommand::Wipe(config) => Some(Box::new(wipe::Wipe::new(config.clone()))),
         EffectCommand::Highlight(config) => {
             Some(Box::new(highlight::Highlight::new(config.clone())))
@@ -127,6 +134,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Scattered(config) => {
             Some(Box::new(scattered::Scattered::new(config.clone())))
         }
+        EffectCommand::Shatter(config) => Some(Box::new(shatter::Shatter::new(config.clone()))),
         EffectCommand::Bouncyballs(config) => {
             Some(Box::new(bouncyballs::BouncyBalls::new(config.clone())))
         }
