@@ -77,7 +77,7 @@ pub(crate) struct DarkFountainFrame {
 }
 
 /// Knight sprite cells (layer 3, on top of fountains and letters).
-pub(crate) const KNIGHT_CELL_COUNT: usize = 46;
+pub(crate) const KNIGHT_CELL_COUNT: usize = 68;
 /// Flowing Dark Fountain pillar cells + sparks (layer 1, behind/merging into letters).
 const FOUNTAIN_PILLAR_POOL: usize = 720;
 const SPARK_POOL: usize = 40;
@@ -117,103 +117,266 @@ fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f64) -> Color {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum KnightPose {
-    Raised,
-    Plunging,
-    Striking,
+    /// Swooping/gliding with cape streaming back and sword swept diagonally.
+    Dash { dir: i64 },
+    /// Arms lifted high, blazing Dark Blade raised overhead charging energy.
+    WindUp,
+    /// Dynamic mid-air downward diagonal slash arc!
+    SlashArc,
+    /// Crouched powerful two-handed plunge burying the blade into the ground.
+    Strike,
+    /// Pulling the blade out to a diagonal guard while hovering back up.
+    Recoil,
+    /// Commanding spread-arms Roaring stance above the erupting fountains.
+    Roar,
 }
 
-/// The Roaring Knight sprite (11 cols x 7 rows, 46 cells):
-/// Sweeping curved antler horns, obsidian helm with pure-white visor slit,
-/// spiked dark armor + billowing cape, and blazing white Dark Blade.
+/// Animated Roaring Knight sprite (up to 68 cells):
+/// Dynamic horned helm & shimmering visor, articulated shoulders/arms,
+/// 4-frame billowing cloak, and a multi-angle moving Dark Blade with slash trails!
 fn knight_cells(
     kx: i64,
     ky: i64,
     pose: KnightPose,
-    cape_flip: bool,
+    anim_tick: usize,
     canvas: &Canvas,
 ) -> [FxCell; KNIGHT_CELL_COUNT] {
-    let horn = Color::from_rgb(216, 212, 255);
+    let horn = Color::from_rgb(220, 216, 255);
+    let horn_bright = Color::from_rgb(255, 255, 255);
     let helm = Color::from_rgb(26, 20, 48);
-    let armor = Color::from_rgb(40, 30, 74);
+    let armor = Color::from_rgb(44, 33, 82);
     let cape = Color::from_rgb(18, 14, 34);
     let cape_edge = Color::from_rgb(124, 92, 255);
     let white = Color::from_rgb(255, 255, 255);
     let blade_glow = Color::from_rgb(186, 230, 253);
+    let cyan = Color::from_rgb(56, 189, 248);
 
-    let blade_dy = match pose {
-        KnightPose::Raised => 1,
-        KnightPose::Plunging => 0,
-        KnightPose::Striking => -1,
+    let blank = FxCell {
+        coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
+        sym: " ",
+        fg: white,
+        bg: None,
+        visible: false,
     };
-    let cape_l = if cape_flip { "/" } else { "╱" };
-    let cape_r = if cape_flip { "\\" } else { "╲" };
-    let impact_vis = pose == KnightPose::Striking;
-
-    let mk = |dx: i64, dy: i64, sym: &'static str, fg: Color, bg: Option<Color>, vis: bool| {
+    let mut out = [blank; KNIGHT_CELL_COUNT];
+    let mut n = 0usize;
+    let mut put = |dx: i64, dy: i64, sym: &'static str, fg: Color, bg: Option<Color>| {
+        if n >= KNIGHT_CELL_COUNT {
+            return;
+        }
         let coord = Coord::new(kx + dx, ky + dy);
-        FxCell {
-            coord,
-            sym,
-            fg,
-            bg,
-            visible: vis && canvas.coord_is_in_canvas(coord),
+        if canvas.coord_is_in_canvas(coord) {
+            out[n] = FxCell {
+                coord,
+                sym,
+                fg,
+                bg,
+                visible: true,
+            };
+            n += 1;
         }
     };
 
-    [
-        // dy = +3: tall sweeping antler horns + blade tip when raised (7 cells)
-        mk(-4, 3, "\\", horn, None, true),
-        mk(-3, 3, "╲", horn, None, true),
-        mk(-1, 3, "▄", helm, None, true),
-        mk(0, 3, "█", helm, None, true),
-        mk(1, 3, "▄", helm, None, true),
-        mk(3, 3, "╱", horn, None, true),
-        mk(4, 3, "/", horn, None, true),
-        // dy = +2: horned helm + glowing white visor slit (7 cells)
-        mk(-3, 2, "\\", horn, None, true),
-        mk(-2, 2, "█", helm, None, true),
-        mk(-1, 2, "▀", white, Some(helm), true),
-        mk(0, 2, "▀", white, Some(helm), true),
-        mk(1, 2, "▀", white, Some(helm), true),
-        mk(2, 2, "█", helm, None, true),
-        mk(3, 2, "/", horn, None, true),
-        // dy = +1: spiked armored pauldrons + chest (7 cells)
-        mk(-3, 1, "▄", cape_edge, None, true),
-        mk(-2, 1, "█", armor, None, true),
-        mk(-1, 1, "█", armor, None, true),
-        mk(0, 1, "█", helm, None, true),
-        mk(1, 1, "█", armor, None, true),
-        mk(2, 1, "█", armor, None, true),
-        mk(3, 1, "▄", cape_edge, None, true),
-        // dy = 0: billowing dark cloak + glowing blade hilt/shaft (9 cells)
-        mk(-4, 0, cape_l, cape_edge, None, true),
-        mk(-3, 0, "█", cape, None, true),
-        mk(-2, 0, "█", armor, None, true),
-        mk(-1, 0, "█", cape, None, true),
-        mk(0, 0 + blade_dy, "┃", white, Some(helm), true),
-        mk(1, 0, "█", cape, None, true),
-        mk(2, 0, "█", armor, None, true),
-        mk(3, 0, "█", cape, None, true),
-        mk(4, 0, cape_r, cape_edge, None, true),
-        // dy = -1: lower cloak + blade shaft plunging down (7 cells)
-        mk(-4, -1, cape_l, cape_edge, None, true),
-        mk(-3, -1, "█", cape, None, true),
-        mk(-2, -1, "▀", armor, None, true),
-        mk(0, -1 + blade_dy, "┃", white, None, true),
-        mk(2, -1, "▀", armor, None, true),
-        mk(3, -1, "█", cape, None, true),
-        mk(4, -1, cape_r, cape_edge, None, true),
-        // dy = -2: blade tip + ground strike shockwave crack (9 cells)
-        mk(-4, -2, "─", blade_glow, None, impact_vis),
-        mk(-3, -2, "═", blade_glow, None, impact_vis),
-        mk(-2, -2, "═", white, None, impact_vis),
-        mk(-1, -2, "╬", white, None, impact_vis),
-        mk(0, -2 + blade_dy, "▼", white, None, true),
-        mk(1, -2, "╬", white, None, impact_vis),
-        mk(2, -2, "═", white, None, impact_vis),
-        mk(3, -2, "═", blade_glow, None, impact_vis),
-        mk(4, -2, "─", blade_glow, None, impact_vis),
-    ]
+    // Body stance offsets (head lean, crouch, cape billow wave)
+    let (head_dx, body_dy, crouch) = match pose {
+        KnightPose::Dash { dir } => (dir, 0, false),
+        KnightPose::WindUp => (0, 1, false),
+        KnightPose::SlashArc => (1, 0, false),
+        KnightPose::Strike => (0, -1, true),
+        KnightPose::Recoil => (-1, 0, false),
+        KnightPose::Roar => (0, 1, false),
+    };
+
+    let horn_col = if matches!(pose, KnightPose::WindUp | KnightPose::Roar) && anim_tick % 2 == 0 {
+        horn_bright
+    } else {
+        horn
+    };
+    let visor_col = if anim_tick % 4 == 0 { blade_glow } else { white };
+
+    // 1. Billowing animated 4-frame dark cape behind torso
+    let wave = anim_tick % 4;
+    let (cl1, cr1, cl2, cr2) = match wave {
+        0 => ("/", "\\", "╱", "╲"),
+        1 => ("╱", "╲", "/", "\\"),
+        2 => ("/", "╲", "│", "\\"),
+        _ => ("╱", "\\", "/", "│"),
+    };
+    let cape_flare = match pose {
+        KnightPose::Strike | KnightPose::Roar => 1,
+        KnightPose::Dash { .. } => 1,
+        _ => 0,
+    };
+    let dash_tail = match pose {
+        KnightPose::Dash { dir } => -dir,
+        _ => 0,
+    };
+
+    for row_off in -1i64..=0i64 {
+        let y = body_dy + row_off;
+        let spread = 3 + cape_flare + if row_off == -1 { 1 } else { 0 };
+        let l_x = -spread + dash_tail;
+        let r_x = spread + dash_tail;
+        let edge_l = if row_off == 0 { cl1 } else { cl2 };
+        let edge_r = if row_off == 0 { cr1 } else { cr2 };
+        put(l_x, y, edge_l, cape_edge, None);
+        put(r_x, y, edge_r, cape_edge, None);
+        for fill_x in (l_x + 1)..r_x {
+            if fill_x.abs() >= 2 {
+                put(fill_x, y, "█", cape, None);
+            }
+        }
+    }
+    if let KnightPose::Dash { dir } = pose {
+        let trail_x = -dir * 5;
+        let trail_sym = if anim_tick % 2 == 0 { "─" } else { "~" };
+        put(trail_x, body_dy + 1, trail_sym, cape_edge, None);
+        put(trail_x - dir, body_dy, trail_sym, cyan, None);
+        put(trail_x, body_dy - 1, trail_sym, cape_edge, None);
+    }
+
+    // 2. Horned Obsidian Helm + Glowing Visor Slit
+    let hy = body_dy + 2;
+    let hx = head_dx;
+    let antler_w = if matches!(pose, KnightPose::WindUp | KnightPose::Roar) {
+        1
+    } else {
+        0
+    };
+    put(hx - 4 - antler_w, hy + 1, "\\", horn_col, None);
+    put(hx - 3 - antler_w, hy + 1, "╲", horn_col, None);
+    put(hx - 1, hy + 1, "▄", helm, None);
+    put(hx, hy + 1, "█", helm, None);
+    put(hx + 1, hy + 1, "▄", helm, None);
+    put(hx + 3 + antler_w, hy + 1, "╱", horn_col, None);
+    put(hx + 4 + antler_w, hy + 1, "/", horn_col, None);
+
+    put(hx - 3, hy, "\\", horn_col, None);
+    put(hx - 2, hy, "█", helm, None);
+    put(hx - 1, hy, "▀", visor_col, Some(helm));
+    put(hx, hy, "▀", visor_col, Some(helm));
+    put(hx + 1, hy, "▀", visor_col, Some(helm));
+    put(hx + 2, hy, "█", helm, None);
+    put(hx + 3, hy, "/", horn_col, None);
+
+    // 3. Armored Torso + Articulated Shoulders & Legs
+    let ty = body_dy + 1;
+    put(-2, ty, "█", armor, None);
+    put(-1, ty, "█", armor, None);
+    put(0, ty, "█", helm, None);
+    put(1, ty, "█", armor, None);
+    put(2, ty, "█", armor, None);
+    put(-1, body_dy, "█", armor, None);
+    put(0, body_dy, "█", helm, None);
+    put(1, body_dy, "█", armor, None);
+
+    let leg_y = body_dy - 1;
+    match pose {
+        KnightPose::Strike => {
+            put(-3, leg_y, "╱", armor, None);
+            put(-2, leg_y, "▀", armor, None);
+            put(2, leg_y, "▀", armor, None);
+            put(3, leg_y, "╲", armor, None);
+        }
+        KnightPose::Dash { dir } => {
+            put(-dir - 1, leg_y, "╱", armor, None);
+            put(-dir + 1, leg_y, "╱", armor, None);
+        }
+        _ => {
+            let step = if anim_tick % 2 == 0 { 0 } else { 1 };
+            put(-2, leg_y, "█", armor, None);
+            put(2, leg_y, "█", armor, None);
+            put(-2, leg_y - 1 + step, "▀", helm, None);
+            put(2, leg_y - step, "▀", helm, None);
+        }
+    }
+
+    // 4. Articulated Arms + Moving Blazing Dark Blade!
+    match pose {
+        KnightPose::Dash { dir } => {
+            put(-3, ty, "▄", cape_edge, None);
+            put(3, ty, "▄", cape_edge, None);
+            let s = -dir;
+            put(s * 2, body_dy, "┼", blade_glow, None);
+            put(s * 3, body_dy + 1, if s > 0 { "╱" } else { "╲" }, white, None);
+            put(s * 4, body_dy + 2, if s > 0 { "╱" } else { "╲" }, white, None);
+            put(s * 5, body_dy + 3, if s > 0 { "╱" } else { "╲" }, blade_glow, None);
+            put(s * 6, body_dy + 4, "*", cyan, None);
+        }
+        KnightPose::WindUp => {
+            put(-3, ty + 1, "\\", cape_edge, None);
+            put(3, ty + 1, "/", cape_edge, None);
+            put(-2, hy + 1, "╱", armor, None);
+            put(2, hy + 1, "╲", armor, None);
+            put(0, hy + 2, "┼", blade_glow, None);
+            put(0, hy + 3, "┃", white, None);
+            put(0, hy + 4, "┃", white, None);
+            put(0, hy + 5, "▲", blade_glow, None);
+            if anim_tick % 2 == 0 {
+                put(-1, hy + 4, "*", cyan, None);
+                put(1, hy + 5, "°", blade_glow, None);
+            } else {
+                put(1, hy + 4, "*", cyan, None);
+                put(-1, hy + 5, "°", blade_glow, None);
+            }
+        }
+        KnightPose::SlashArc => {
+            put(-3, ty, "╱", cape_edge, None);
+            put(3, ty + 1, "╱", armor, None);
+            put(1, hy + 2, "╲", cyan, None);
+            put(3, hy + 1, "╲", blade_glow, None);
+            put(4, ty, "│", cyan, None);
+            put(2, body_dy, "┼", blade_glow, None);
+            put(3, body_dy - 1, "╲", white, None);
+            put(4, body_dy - 2, "╲", white, None);
+            put(5, body_dy - 3, "▼", white, None);
+        }
+        KnightPose::Strike => {
+            put(-3, ty, "╱", armor, None);
+            put(3, ty, "╲", armor, None);
+            put(-1, body_dy, "╲", blade_glow, Some(helm));
+            put(1, body_dy, "╱", blade_glow, Some(helm));
+            put(0, body_dy, "┼", white, Some(helm));
+            put(0, body_dy - 1, "┃", white, None);
+            put(0, body_dy - 2, "▼", white, None);
+            let sy = body_dy - 2;
+            let pulse = if anim_tick % 2 == 0 { 1 } else { 0 };
+            put(-4 - pulse, sy, "─", cyan, None);
+            put(-3, sy, "═", blade_glow, None);
+            put(-2, sy, "═", white, None);
+            put(-1, sy, "╬", white, None);
+            put(1, sy, "╬", white, None);
+            put(2, sy, "═", white, None);
+            put(3, sy, "═", blade_glow, None);
+            put(4 + pulse, sy, "─", cyan, None);
+            if crouch {
+                put(-2, sy + 1, "*", blade_glow, None);
+                put(2, sy + 1, "*", blade_glow, None);
+            }
+        }
+        KnightPose::Recoil => {
+            put(-3, ty, "▄", cape_edge, None);
+            put(3, ty, "─", armor, None);
+            put(4, ty, "┼", blade_glow, None);
+            put(5, ty + 1, "╱", white, None);
+            put(6, ty + 2, "╱", white, None);
+            put(7, ty + 3, "*", blade_glow, None);
+        }
+        KnightPose::Roar => {
+            put(-4, ty + 1, "╲", cape_edge, None);
+            put(-3, ty, "─", armor, None);
+            put(3, ty, "─", armor, None);
+            put(4, ty + 1, "╱", cape_edge, None);
+            let float_y = if anim_tick % 2 == 0 { 1 } else { 0 };
+            put(5, body_dy + float_y + 2, "▲", blade_glow, None);
+            put(5, body_dy + float_y + 1, "┃", white, None);
+            put(5, body_dy + float_y, "┼", cyan, None);
+            put(-5, ty + 2 - float_y, "*", cyan, None);
+            put(5, ty + 3 - float_y, "*", blade_glow, None);
+        }
+    }
+
+    out
 }
 
 struct FountainSource {
@@ -291,10 +454,10 @@ impl DarkFountainPlan {
         };
 
         let mut fountains = Vec::with_capacity(xs.len());
-        let mut cursor = unit(0.15);
+        let mut cursor = unit(0.12);
         for (i, x) in xs.into_iter().enumerate() {
             let visit_start = cursor;
-            let strike_frame = visit_start + unit(0.32);
+            let strike_frame = visit_start + unit(0.56);
             fountains.push(FountainSource {
                 x,
                 base_y,
@@ -302,12 +465,12 @@ impl DarkFountainPlan {
                 strike_frame,
                 phase: i as f64 * 2.1 + rng.random() * 1.5,
             });
-            cursor = strike_frame + unit(0.38);
+            cursor = strike_frame + unit(0.46);
         }
 
-        let last_strike = fountains.last().map(|f| f.strike_frame).unwrap_or(unit(0.4));
-        let knight_exit_frame = last_strike + unit(0.55);
-        let flow_end_frame = last_strike + unit(2.15);
+        let last_strike = fountains.last().map(|f| f.strike_frame).unwrap_or(unit(0.6));
+        let knight_exit_frame = last_strike + unit(1.05);
+        let flow_end_frame = last_strike + unit(2.25);
         let condense_end_frame = flow_end_frame + unit(1.35);
         let total_frames = condense_end_frame + unit(1.55);
 
@@ -398,7 +561,8 @@ impl DarkFountainPlan {
             cell.visible = false;
         }
 
-        // 1. Roaring Knight animation: visits each fountain point, raises blade, plunges into ground!
+        // 1. Animated Roaring Knight choreography:
+        //    Swoop dash -> Overhead blade WindUp -> Diagonal SlashArc -> Ground Strike -> Recoil -> Roar!
         if f < self.knight_exit_frame && !self.fountains.is_empty() && f >= self.fountains[0].visit_start {
             let mut active_idx = 0usize;
             for (i, src) in self.fountains.iter().enumerate() {
@@ -407,38 +571,68 @@ impl DarkFountainPlan {
                 }
             }
             let src = &self.fountains[active_idx];
-            let hover_y = (src.base_y + 3).min(canvas.top - 3).max(canvas.bottom + 2);
-            let strike_dur = unit(0.20);
-            let plunge_lead = unit(0.10);
+            let hover_y = (src.base_y + 4).min(canvas.top - 5).max(canvas.bottom + 2);
+            let dash_end = src.visit_start + unit(0.24);
+            let windup_end = src.strike_frame.saturating_sub(unit(0.11));
+            let strike_end = src.strike_frame + unit(0.24);
+            let recoil_end = src.strike_frame + unit(0.44);
+            let is_last = active_idx + 1 == self.fountains.len();
 
-            let (kx, ky, pose) = if f < src.strike_frame.saturating_sub(plunge_lead) {
-                // Warp/glide toward strike point with hovering blade raised
-                let span = src
-                    .strike_frame
-                    .saturating_sub(plunge_lead)
-                    .saturating_sub(src.visit_start)
-                    .max(1);
-                let frac = (f.saturating_sub(src.visit_start) as f64 / span as f64).clamp(0.0, 1.0);
-                let prev_x = if active_idx > 0 {
+            let float_bob = ((t_secs * 7.5).sin() * 1.0).round() as i64;
+
+            let (kx, ky, pose) = if f < dash_end {
+                let span = (dash_end - src.visit_start).max(1) as f64;
+                let frac = ((f - src.visit_start) as f64 / span).clamp(0.0, 1.0);
+                let eased = frac * frac * (3.0 - 2.0 * frac);
+                let start_x = if active_idx > 0 {
                     self.fountains[active_idx - 1].x as f64
                 } else {
-                    src.x as f64
+                    (canvas.left.max(src.x - 22)) as f64
                 };
-                let x = (prev_x + (src.x as f64 - prev_x) * frac).round() as i64;
-                let lift = ((1.0 - frac) * 2.0).round() as i64;
-                (x, (hover_y + 1 + lift).min(canvas.top - 3), KnightPose::Raised)
+                let dx_dir = if src.x as f64 >= start_x { 1 } else { -1 };
+                let x = (start_x + (src.x as f64 - start_x) * eased).round() as i64;
+                let arc_y = ((eased * std::f64::consts::PI).sin() * 3.0).round() as i64;
+                (
+                    x,
+                    (hover_y + arc_y).min(canvas.top - 4),
+                    KnightPose::Dash { dir: dx_dir },
+                )
+            } else if f < windup_end {
+                let span = (windup_end - dash_end).max(1) as f64;
+                let frac = ((f - dash_end) as f64 / span).clamp(0.0, 1.0);
+                let lift = (frac * 2.0).round() as i64;
+                (src.x, (hover_y + lift).min(canvas.top - 6), KnightPose::WindUp)
             } else if f < src.strike_frame {
-                (src.x, hover_y, KnightPose::Plunging)
-            } else if f < src.strike_frame + strike_dur {
-                (src.x, (src.base_y + 2).min(canvas.top - 3), KnightPose::Striking)
+                let span = (src.strike_frame - windup_end).max(1) as f64;
+                let frac = ((f - windup_end) as f64 / span).clamp(0.0, 1.0);
+                let drop = ((1.0 - frac) * 2.0).round() as i64;
+                (src.x, (src.base_y + 3 + drop).min(canvas.top - 4), KnightPose::SlashArc)
+            } else if f < strike_end {
+                (src.x, (src.base_y + 3).min(canvas.top - 4), KnightPose::Strike)
+            } else if f < recoil_end || !is_last {
+                let span = (recoil_end - strike_end).max(1) as f64;
+                let frac = ((f - strike_end) as f64 / span).clamp(0.0, 1.0);
+                let rise = (frac * 2.0).round() as i64;
+                (
+                    src.x,
+                    (src.base_y + 3 + rise + float_bob).min(canvas.top - 4),
+                    KnightPose::Recoil,
+                )
             } else {
-                // Brief recoil hover before dashing to next strike or vanishing
-                let bob = if (f / unit(0.12)) % 2 == 0 { 1 } else { 0 };
-                (src.x, (hover_y + bob).min(canvas.top - 3), KnightPose::Raised)
+                let span = (self.knight_exit_frame - recoil_end).max(1) as f64;
+                let frac = ((f - recoil_end) as f64 / span).clamp(0.0, 1.0);
+                let cx = (src.x as f64 + (canvas.text_center_column as f64 - src.x as f64) * frac)
+                    .round() as i64;
+                let rise = (frac * 4.0).round() as i64;
+                (
+                    cx,
+                    (hover_y + 2 + rise + float_bob).min(canvas.top - 5),
+                    KnightPose::Roar,
+                )
             };
 
-            let cape_flip = (f / unit(0.10)) % 2 == 0;
-            let kcells = knight_cells(kx, ky, pose, cape_flip, canvas);
+            let anim_tick = f / unit(0.065);
+            let kcells = knight_cells(kx, ky, pose, anim_tick, canvas);
             self.knight_cells.copy_from_slice(&kcells);
         }
 
