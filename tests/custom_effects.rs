@@ -90,6 +90,7 @@ fn parse_frames(dump: &[u8]) -> Vec<String> {
 fn new_effects_match_between_reference_and_fx_engines() {
     for effect in [
         "blaze",
+        "candle",
         "circles",
         "darkfountain",
         "hangman",
@@ -200,6 +201,7 @@ fn hangman_draws_gallows_and_body_parts_for_mistakes() {
 fn new_effects_handle_small_inputs() {
     for effect in [
         "blaze",
+        "candle",
         "circles",
         "darkfountain",
         "hangman",

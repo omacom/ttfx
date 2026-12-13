@@ -8,6 +8,7 @@ pub mod blaze;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
+pub mod candle;
 pub mod circles;
 pub mod colorshift;
 pub mod crumble;
@@ -98,6 +99,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Swarm(config) => Some(Box::new(swarm::Swarm::new(config.clone()))),
         EffectCommand::Overflow(config) => Some(Box::new(overflow::Overflow::new(config.clone()))),
         EffectCommand::Burn(config) => Some(Box::new(burn::Burn::new(config.clone()))),
+        EffectCommand::Candle(config) => Some(Box::new(candle::Candle::new(config.clone()))),
         EffectCommand::Circles(config) => Some(Box::new(circles::Circles::new(config.clone()))),
         EffectCommand::Rain(config) => Some(Box::new(rain::Rain::new(config.clone()))),
         EffectCommand::Middleout(config) => {

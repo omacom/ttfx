@@ -9,6 +9,7 @@ pub mod blaze;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod burn;
+pub mod candle;
 pub mod circles;
 pub mod colorshift;
 pub mod crumble;
@@ -71,6 +72,8 @@ pub enum EffectCommand {
     Bubbles(bubbles::BubblesConfig),
     /// Burns vertically in the canvas.
     Burn(burn::BurnConfig),
+    /// Each letter is an independent melting candle with a swaying flame, dripping wax, and a title fade-in at the end.
+    Candle(candle::CandleConfig),
     /// Circular sections of the text light up one by one like warm-white Christmas lights.
     Circles(circles::CirclesConfig),
     /// Display a gradient that shifts colors across the terminal.
@@ -165,6 +168,7 @@ impl EffectCommand {
             EffectCommand::Bouncyballs(config) => Box::new(bouncyballs::BouncyBalls::new(config.clone())),
             EffectCommand::Bubbles(config) => Box::new(bubbles::Bubbles::new(config.clone())),
             EffectCommand::Burn(config) => Box::new(burn::Burn::new(config.clone())),
+            EffectCommand::Candle(config) => Box::new(candle::Candle::new(config.clone())),
             EffectCommand::Circles(config) => Box::new(circles::Circles::new(config.clone())),
             EffectCommand::Colorshift(config) => Box::new(colorshift::ColorShift::new(config.clone())),
             EffectCommand::Crumble(config) => Box::new(crumble::Crumble::new(config.clone())),
@@ -218,6 +222,7 @@ impl EffectCommand {
             EffectCommand::Bouncyballs(_) => "bouncyballs",
             EffectCommand::Bubbles(_) => "bubbles",
             EffectCommand::Burn(_) => "burn",
+            EffectCommand::Candle(_) => "candle",
             EffectCommand::Circles(_) => "circles",
             EffectCommand::Colorshift(_) => "colorshift",
             EffectCommand::Crumble(_) => "crumble",
