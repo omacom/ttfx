@@ -27,6 +27,7 @@ pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
+pub mod pixelate;
 pub mod pour;
 pub mod print_effect;
 pub mod prophecy;
@@ -111,6 +112,8 @@ pub enum EffectCommand {
     Orbittingvolley(orbittingvolley::OrbittingVolleyConfig),
     /// Input text overflows and scrolls the terminal in a random order until eventually appearing ordered.
     Overflow(overflow::OverflowConfig),
+    /// Starts ultra-pixelated in retro CRT blocks and acceleratingly sharpens into the normal logo.
+    Pixelate(pixelate::PixelateConfig),
     /// Pours the characters into position from the given direction.
     Pour(pour::PourConfig),
     /// Lines are printed one at a time following a print head. Print head performs line feed, carriage return.
@@ -195,6 +198,7 @@ impl EffectCommand {
             EffectCommand::Neon(config) => Box::new(neon::Neon::new(config.clone())),
             EffectCommand::Orbittingvolley(config) => Box::new(orbittingvolley::OrbittingVolley::new(config.clone())),
             EffectCommand::Overflow(config) => Box::new(overflow::Overflow::new(config.clone())),
+            EffectCommand::Pixelate(config) => Box::new(pixelate::Pixelate::new(config.clone())),
             EffectCommand::Pour(config) => Box::new(pour::Pour::new(config.clone())),
             EffectCommand::Print(config) => Box::new(print_effect::Print::new(config.clone())),
             EffectCommand::Prophecy(config) => Box::new(prophecy::Prophecy::new(config.clone())),
@@ -252,6 +256,7 @@ impl EffectCommand {
             EffectCommand::Neon(_) => "neon",
             EffectCommand::Orbittingvolley(_) => "orbittingvolley",
             EffectCommand::Overflow(_) => "overflow",
+            EffectCommand::Pixelate(_) => "pixelate",
             EffectCommand::Pour(_) => "pour",
             EffectCommand::Print(_) => "print",
             EffectCommand::Prophecy(_) => "prophecy",

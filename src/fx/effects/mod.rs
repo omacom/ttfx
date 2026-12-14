@@ -26,6 +26,7 @@ pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
+pub mod pixelate;
 pub mod pour;
 pub mod print;
 pub mod prophecy;
@@ -105,6 +106,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Swarm(config) => Some(Box::new(swarm::Swarm::new(config.clone()))),
         EffectCommand::Overflow(config) => Some(Box::new(overflow::Overflow::new(config.clone()))),
+        EffectCommand::Pixelate(config) => Some(Box::new(pixelate::Pixelate::new(config.clone()))),
         EffectCommand::Burn(config) => Some(Box::new(burn::Burn::new(config.clone()))),
         EffectCommand::Candle(config) => Some(Box::new(candle::Candle::new(config.clone()))),
         EffectCommand::Circles(config) => Some(Box::new(circles::Circles::new(config.clone()))),
