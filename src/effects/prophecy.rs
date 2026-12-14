@@ -1,8 +1,9 @@
-//! Prophecy effect: inspired by Deltarune's animated stained-glass prophecy
-//! panels. Glowing azure stained-glass waves and arcane motes shimmer across
-//! the framed panel and text, gradually decelerate to a complete halt, spiderweb
-//! with luminous cracks as the entire glass turns pale icy blue, and shatter
-//! gracefully into sparkling crystalline shards before the wordmark resolves.
+//! Prophecy effect: the letters themselves are the Deltarune prophecy — deep,
+//! dark, jewel-toned shades of midnight indigo, royal violet, sapphire, and
+//! azure flowing across the wordmark with drifting arcane motes. The animation
+//! smoothly slows to a complete halt, cracks all over as the letters turn very
+//! light icy blue, and shatters gracefully into sparkling pale-blue crystal
+//! shards.
 
 use std::collections::HashMap;
 
@@ -24,11 +25,11 @@ use crate::utils::rng::Rng;
 
 #[derive(Args, Debug, Clone)]
 pub struct ProphecyConfig {
-    /// Colors for the final resolved text gradient.
+    /// Colors for the final resolved prophecy gradient.
     #[arg(
         long = "final-gradient-stops",
         num_args = 1..,
-        default_values = ["#bae6fd", "#7dd3fc", "#e0f2fe"],
+        default_values = ["#312e81", "#5b21b6", "#2563eb", "#7dd3fc"],
         value_parser = parse_color
     )]
     pub final_gradient_stops: Vec<Color>,
@@ -38,15 +39,19 @@ pub struct ProphecyConfig {
     pub final_gradient_steps: Vec<i64>,
 
     /// Direction of the final text gradient.
-    #[arg(long = "final-gradient-direction", default_value = "vertical", value_parser = parse_gradient_direction)]
+    #[arg(long = "final-gradient-direction", default_value = "diagonal", value_parser = parse_gradient_direction)]
     pub final_gradient_direction: GradientDirection,
 
-    /// Deep Deltarune prophecy stained-glass azure base color.
-    #[arg(long = "panel-blue", default_value = "#1d4ed8", value_parser = parse_color)]
-    pub panel_blue: Color,
+    /// Deep royal-purple prophecy tone.
+    #[arg(long = "prophecy-purple", default_value = "#4c1d95", value_parser = parse_color)]
+    pub prophecy_purple: Color,
 
-    /// Luminous pale ice-blue color the panel turns as it cracks and shatters.
-    #[arg(long = "pale-blue", default_value = "#dff6ff", value_parser = parse_color)]
+    /// Deep sapphire-blue prophecy tone.
+    #[arg(long = "prophecy-blue", default_value = "#1d4ed8", value_parser = parse_color)]
+    pub prophecy_blue: Color,
+
+    /// Luminous very-light icy blue the letters turn as they crack and shatter.
+    #[arg(long = "pale-blue", default_value = "#dcf4ff", value_parser = parse_color)]
     pub pale_blue: Color,
 }
 
@@ -58,7 +63,7 @@ pub(crate) struct TextCellState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PanelOverlayCell {
+pub(crate) struct ProphecyOverlayCell {
     pub coord: Coord,
     pub sym: &'static str,
     pub fg: Color,
@@ -67,17 +72,21 @@ pub(crate) struct PanelOverlayCell {
 
 pub(crate) struct ProphecyFrame {
     pub text_updates: Vec<(usize, TextCellState)>,
-    pub overlay_updates: Vec<(usize, PanelOverlayCell)>,
+    pub overlay_updates: Vec<(usize, ProphecyOverlayCell)>,
 }
 
-const FRAME_POOL: usize = 960; // stained-glass panel border, interior shimmer, cracks, and shattered panel shards
-const MOTE_POOL: usize = 64; // drifting prophecy motes + shimmering shatter dust
-pub(crate) const OVERLAY_COUNT: usize = FRAME_POOL + MOTE_POOL;
+const MOTE_POOL: usize = 56; // drifting arcane motes + pale-blue crystalline shatter sparkles
+const SHARD_DUST_POOL: usize = 110; // extra shimmering pale-blue glass splinters during shatter
+pub(crate) const OVERLAY_COUNT: usize = MOTE_POOL + SHARD_DUST_POOL;
 
-pub(crate) fn overlay_layer(_i: usize) -> i64 {
-    // Panel glass + motes sit on layer 1 (motes at higher slot indices so they
-    // sparkle above the stained glass without punching holes over layer-2 letters).
-    1
+pub(crate) fn overlay_layer(i: usize) -> i64 {
+    if i < MOTE_POOL { 1 } else { 3 }
+}
+
+pub(crate) fn initial_text_color(config: &ProphecyConfig) -> Color {
+    let p = color_rgb(&config.prophecy_purple);
+    let b = color_rgb(&config.prophecy_blue);
+    rgb_color(lerp_rgb_arr(p, b, 0.5))
 }
 
 fn color_rgb(color: &Color) -> [u8; 3] {
@@ -94,7 +103,7 @@ fn color_rgb(color: &Color) -> [u8; 3] {
     if hex.len() == 6 {
         [byte(hex[0], hex[1]), byte(hex[2], hex[3]), byte(hex[4], hex[5])]
     } else {
-        [29, 78, 216]
+        [76, 29, 149]
     }
 }
 
@@ -113,26 +122,6 @@ fn rgb_color(c: [u8; 3]) -> Color {
 fn smoothstep(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-#[derive(Clone, Copy)]
-enum PanelCellKind {
-    Border(&'static str),
-    Glass,
-    CrackLine(&'static str),
-}
-
-struct PanelCellSpec {
-    coord: Coord,
-    kind: PanelCellKind,
-    shard_id: usize,
-    crack_threshold: f64,
-    shatter_vx: f64,
-    shatter_vy: f64,
-    shatter_delay: usize,
-    shatter_life: usize,
-    glint_phase: f64,
-    shard_sym: &'static str,
 }
 
 struct TextShard {
@@ -156,10 +145,21 @@ struct ProphecyMote {
     drift_y: f64,
     phase: f64,
     sym: &'static str,
-    // Post-shatter stardust burst
+    is_purple: bool,
     burst_vx: f64,
     burst_vy: f64,
     burst_life: usize,
+}
+
+struct CrystalSplinter {
+    start_x: f64,
+    start_y: f64,
+    vx: f64,
+    vy: f64,
+    delay: usize,
+    life: usize,
+    glint_phase: f64,
+    sym: &'static str,
 }
 
 pub(crate) struct ProphecyPlan {
@@ -167,15 +167,17 @@ pub(crate) struct ProphecyPlan {
     final_rgb: Vec<[u8; 3]>,
     is_text_seam: Vec<bool>,
     text_shards: Vec<TextShard>,
-    panel_cells: Vec<PanelCellSpec>,
     motes: Vec<ProphecyMote>,
-    panel_blue: [u8; 3],
-    panel_deep: [u8; 3],
-    panel_glow: [u8; 3],
+    splinters: Vec<CrystalSplinter>,
+    // Deep, dark, jewel-toned purple & blue prophecy palette
+    deep_midnight: [u8; 3],
+    deep_indigo: [u8; 3],
+    prophecy_purple: [u8; 3],
+    bright_violet: [u8; 3],
+    prophecy_blue: [u8; 3],
+    cerulean_crest: [u8; 3],
     pale_blue: [u8; 3],
     crack_white: [u8; 3],
-    /// Pre-integrated animation phase `anim_phase[f]` that flows smoothly,
-    /// decelerates smoothly to 0, and stays completely frozen at stop!
     anim_phase: Vec<f64>,
     crack_start: usize,
     shatter_frame: usize,
@@ -186,8 +188,8 @@ pub(crate) struct ProphecyPlan {
     fps: f64,
     text_states: Vec<TextCellState>,
     prev_text_states: Vec<TextCellState>,
-    overlay: Vec<PanelOverlayCell>,
-    prev_overlay: Vec<PanelOverlayCell>,
+    overlay: Vec<ProphecyOverlayCell>,
+    prev_overlay: Vec<ProphecyOverlayCell>,
     frame: usize,
 }
 
@@ -208,24 +210,23 @@ impl ProphecyPlan {
         };
         let unit = |secs: f64| -> usize { ((secs * fps).round() as usize).max(1) };
 
-        // Dramatic Deltarune prophecy timeline:
-        // 1. Animated glowing panel (0.0 -> 2.35s)
-        // 2. Animation slows down smoothly (2.35s -> 3.60s)
-        // 3. Complete frozen stillness (3.60s -> 4.20s)
-        // 4. Cracks spread all over & panel + letters turn very light blue (4.20s -> 5.45s)
-        // 5. Beautiful crystalline shatter drifting & sparkling away (5.45s -> 7.65s)
-        // 6. Quiet pale-blue wordmark resolves cleanly at end (7.65s -> 9.05s)
-        let slow_start = unit(2.35);
+        // Dramatic prophecy timeline:
+        // 1. Deep purple & blue animated prophecy inside the letters (0.0 -> 2.40s)
+        // 2. Smoothly slows down (2.40s -> 3.65s)
+        // 3. Complete motionless stop (3.65s -> 4.25s)
+        // 4. Cracks all over & turns very light icy blue (4.25s -> 5.50s)
+        // 5. Shatters beautifully into sparkling pale-blue crystal shards (5.50s -> 7.75s)
+        // 6. Quietly resolves back into the deep prophecy wordmark (7.75s -> 9.10s)
+        let slow_start = unit(2.40);
         let stop_frame = slow_start + unit(1.25);
         let crack_start = stop_frame + unit(0.60);
         let shatter_frame = crack_start + unit(1.25);
-        let shatter_dur = unit(2.20);
+        let shatter_dur = unit(2.25);
         let shatter_end = shatter_frame + shatter_dur;
         let resolve_start = shatter_end;
         let resolve_end = resolve_start + unit(0.95);
         let total_frames = resolve_end + unit(1.10);
 
-        // Pre-integrate animation phase so deceleration is 100% smooth with zero jump!
         let mut anim_phase = Vec::with_capacity(total_frames + 1);
         let mut phase_acc = 0.0f64;
         let dt = 1.0 / fps;
@@ -243,23 +244,16 @@ impl ProphecyPlan {
             phase_acc += speed * dt;
         }
 
-        // Frame geometry around the text (stained-glass prophecy plaque).
-        let pad_x = if canvas.width >= canvas.text_width + 14 { 5 } else { 2 };
-        let pad_y = if canvas.height >= canvas.text_height + 10 { 4 } else { 1 };
-        let p_left = (canvas.text_left - pad_x).max(canvas.left);
-        let p_right = (canvas.text_right + pad_x).min(canvas.right);
-        let p_bottom = (canvas.text_bottom - pad_y).max(canvas.bottom);
-        let p_top = (canvas.text_top + pad_y).min(canvas.top);
-        let center_x = (p_left + p_right) as f64 * 0.5;
-        let center_y = (p_bottom + p_top) as f64 * 0.5;
-        let half_w = ((p_right - p_left) as f64 * 0.5).max(1.0);
-        let half_h = ((p_top - p_bottom) as f64 * 0.5).max(1.0);
+        let center_x = canvas.text_center_column as f64;
+        let center_y = canvas.text_center_row as f64;
+        let half_w = ((canvas.text_right - canvas.text_left) as f64 * 0.5).max(1.0);
+        let half_h = ((canvas.text_top - canvas.text_bottom) as f64 * 0.5).max(1.0);
 
-        // Build Voronoi shard seeds for the text so letters shatter into crisp crystalline chunks!
+        // Partition the letters into crisp crystalline Voronoi shards (finer cracks all over!).
         let shard_count = if n == 0 {
             0
         } else {
-            (n / 10).clamp(3, 38).min(n)
+            (n / 8).clamp(3, 46).min(n)
         };
         let mut shard_of = vec![0usize; n];
         let mut raw_shards: Vec<Vec<usize>> = Vec::new();
@@ -280,7 +274,7 @@ impl ProphecyPlan {
                         dx * dx + dy * dy
                     })
                     .fold(f64::INFINITY, f64::min);
-                if seeds.is_empty() || min_d2 >= 7.0 {
+                if seeds.is_empty() || min_d2 >= 5.5 {
                     seeds.push(c);
                 }
             }
@@ -341,12 +335,11 @@ impl ProphecyPlan {
             let nx = (home_cx - center_x) / half_w;
             let ny = (home_cy - center_y) / half_h;
             let crack_dist = ((nx * nx + ny * ny).sqrt() * 0.72).clamp(0.0, 1.0);
-            // Ethereal graceful outward crystalline burst (drifts + floats downward beautifully!)
-            let vx = nx * (14.0 + rng.random() * 14.0) + (rng.random() - 0.5) * 8.0;
-            let vy = ny * (6.0 + rng.random() * 6.0) + 4.0 + rng.random() * 6.5;
-            let omega = (rng.random() - 0.5) * 4.5;
+            let vx = nx * (15.0 + rng.random() * 14.0) + (rng.random() - 0.5) * 9.0;
+            let vy = ny * (6.0 + rng.random() * 6.0) + 4.5 + rng.random() * 6.5;
+            let omega = (rng.random() - 0.5) * 4.8;
             let delay = ((crack_dist * 0.16 + rng.random() * 0.10) * fps).round() as usize;
-            let life = ((1.25 + rng.random() * 0.85) * fps).round().max(8.0) as usize;
+            let life = ((1.35 + rng.random() * 0.85) * fps).round().max(8.0) as usize;
             text_shards.push(TextShard {
                 members,
                 offsets,
@@ -362,150 +355,65 @@ impl ProphecyPlan {
             });
         }
 
-        // Build the stained-glass prophecy panel cells:
-        // 1. Ornate double-line stained-glass border with diamond corner accents.
-        // 2. Interior stained-glass lattice & spiderweb crack lines that appear during cracking!
-        let mut panel_cells = Vec::new();
-        let shard_syms = ["▓", "▒", "░", "▄", "▀", "/", "\\", "*", "+"];
-        let mut push_panel_cell = |coord: Coord, kind: PanelCellKind, rng: &mut Rng| {
-            if panel_cells.len() >= FRAME_POOL || !canvas.coord_is_in_canvas(coord) {
-                return;
-            }
-            if text_map.contains_key(&coord) {
-                return;
-            }
-            let nx = (coord.column as f64 - center_x) / half_w;
-            let ny = (coord.row as f64 - center_y) / half_h;
-            let dist = ((nx * nx + ny * ny).sqrt() * 0.68).clamp(0.0, 1.0);
-            let crack_threshold = (dist * 0.80 + rng.random() * 0.18).clamp(0.02, 0.96);
-            let shard_id = ((coord.column / 5).abs() * 7 + (coord.row / 3).abs()) as usize;
-            let vx = nx * (15.0 + rng.random() * 16.0) + (rng.random() - 0.5) * 7.0;
-            let vy = ny * (6.5 + rng.random() * 6.0) + 3.0 + rng.random() * 7.5;
-            let delay = ((dist * 0.22 + rng.random() * 0.12) * fps).round() as usize;
-            let life = ((1.10 + rng.random() * 0.95) * fps).round().max(6.0) as usize;
-            let shard_sym = shard_syms[(rng.random() * shard_syms.len() as f64) as usize % shard_syms.len()];
-            panel_cells.push(PanelCellSpec {
-                coord,
-                kind,
-                shard_id,
-                crack_threshold,
-                shatter_vx: vx,
-                shatter_vy: vy,
-                shatter_delay: delay,
-                shatter_life: life,
-                glint_phase: rng.random() * std::f64::consts::TAU,
-                shard_sym,
-            });
-        };
-
-        // Top & bottom ornate stained-glass borders.
-        if p_right > p_left + 1 && p_top > p_bottom + 1 {
-            let mid_c = (p_left + p_right) / 2;
-            for col in p_left..=p_right {
-                let top_sym = if col == p_left {
-                    "╔"
-                } else if col == p_right {
-                    "╗"
-                } else if col == mid_c {
-                    "◆"
-                } else if (col - mid_c).abs() == 2 {
-                    "◇"
-                } else {
-                    "═"
-                };
-                let bot_sym = if col == p_left {
-                    "╚"
-                } else if col == p_right {
-                    "╝"
-                } else if col == mid_c {
-                    "◆"
-                } else if (col - mid_c).abs() == 2 {
-                    "◇"
-                } else {
-                    "═"
-                };
-                push_panel_cell(Coord::new(col, p_top), PanelCellKind::Border(top_sym), rng);
-                push_panel_cell(Coord::new(col, p_bottom), PanelCellKind::Border(bot_sym), rng);
-            }
-            for row in (p_bottom + 1)..p_top {
-                let mid_r = (p_bottom + p_top) / 2;
-                let side_sym = if row == mid_r { "◆" } else { "║" };
-                push_panel_cell(Coord::new(p_left, row), PanelCellKind::Border(side_sym), rng);
-                push_panel_cell(Coord::new(p_right, row), PanelCellKind::Border(side_sym), rng);
-            }
-
-            // Inner glowing stained-glass filigree + radiating crack rays across the glass interior!
-            let ray_angles: [f64; 10] = [0.22, 0.78, 1.38, 1.95, 2.52, 3.05, 3.68, 4.25, 4.92, 5.65];
-            let mut used_interior: HashMap<Coord, bool> = HashMap::new();
-            for &ang in &ray_angles {
-                let dx = ang.cos();
-                let dy = ang.sin() * 0.48;
-                let max_steps = ((p_right - p_left).max(p_top - p_bottom)) as usize;
-                let crack_sym = if dx.abs() > dy.abs() * 2.4 {
-                    "─"
-                } else if dy.abs() > dx.abs() * 1.4 {
-                    "│"
-                } else if dx * dy > 0.0 {
-                    "/"
-                } else {
-                    "\\"
-                };
-                for s in 1..max_steps {
-                    let jitter = ((s as f64 * 0.9 + ang * 3.0).sin() * 0.7).round();
-                    let col = (center_x + dx * s as f64 * 1.3 + jitter).round() as i64;
-                    let row = (center_y + dy * s as f64 * 1.1).round() as i64;
-                    if col <= p_left || col >= p_right || row <= p_bottom || row >= p_top {
-                        break;
-                    }
-                    let coord = Coord::new(col, row);
-                    if !used_interior.contains_key(&coord) {
-                        used_interior.insert(coord, true);
-                        push_panel_cell(coord, PanelCellKind::CrackLine(crack_sym), rng);
-                    }
-                }
-            }
-
-            // Fill remaining glass budget with stained-glass texture bands inside the panel!
-            let step_c = if (p_right - p_left) > 50 { 3 } else { 2 };
-            for row in (p_bottom + 1)..p_top {
-                let offset = if row % 2 == 0 { 0 } else { 1 };
-                let mut col = p_left + 1 + offset;
-                while col < p_right {
-                    let coord = Coord::new(col, row);
-                    if !used_interior.contains_key(&coord) && !text_map.contains_key(&coord) {
-                        used_interior.insert(coord, true);
-                        push_panel_cell(coord, PanelCellKind::Glass, rng);
-                    }
-                    col += step_c;
-                }
-            }
-        }
-
-        // Drifting arcane prophecy motes that slow, freeze, then burst into pale-blue crystal dust!
+        // Delicate arcane purple-and-blue prophecy motes floating gently around the letters
+        // (NO rectangular panel frame — pure floating prophecy!).
         let mote_syms = ["*", "+", "'", "◇"];
         let mut motes = Vec::with_capacity(MOTE_POOL);
+        let span_l = (canvas.text_left - 5).max(canvas.left);
+        let span_r = (canvas.text_right + 5).min(canvas.right);
+        let span_b = (canvas.text_bottom - 3).max(canvas.bottom);
+        let span_t = (canvas.text_top + 3).min(canvas.top);
         for i in 0..MOTE_POOL {
-            let bx = p_left as f64 + 1.0 + rng.random() * ((p_right - p_left - 2).max(1) as f64);
-            let by = p_bottom as f64 + 1.0 + rng.random() * ((p_top - p_bottom - 2).max(1) as f64);
+            let bx = span_l as f64 + rng.random() * ((span_r - span_l).max(1) as f64);
+            let by = span_b as f64 + rng.random() * ((span_t - span_b).max(1) as f64);
             let ang = rng.random() * std::f64::consts::TAU;
             let spd = 8.0 + rng.random() * 20.0;
             motes.push(ProphecyMote {
                 base_x: bx,
                 base_y: by,
-                drift_x: (rng.random() - 0.5) * 4.0,
-                drift_y: 1.5 + rng.random() * 2.8,
+                drift_x: (rng.random() - 0.5) * 3.8,
+                drift_y: 1.4 + rng.random() * 2.4,
                 phase: rng.random() * std::f64::consts::TAU,
                 sym: mote_syms[i % mote_syms.len()],
+                is_purple: i % 2 == 0,
                 burst_vx: ang.cos() * spd,
-                burst_vy: ang.sin() * spd * 0.5 + 3.5,
-                burst_life: ((1.10 + rng.random() * 0.95) * fps).round().max(6.0) as usize,
+                burst_vy: ang.sin() * spd * 0.52 + 3.5,
+                burst_life: ((1.15 + rng.random() * 0.95) * fps).round().max(6.0) as usize,
             });
         }
 
-        let panel_blue = color_rgb(&config.panel_blue);
-        let panel_deep = lerp_rgb_arr(panel_blue, [8, 18, 62], 0.65);
-        let panel_glow = lerp_rgb_arr(panel_blue, [125, 224, 255], 0.58);
-        let pale_blue = color_rgb(&config.pale_blue);
+        // Sparkling pale-blue crystal splinters spawned from the letters on shatter!
+        let splinter_syms = ["*", "+", "/", "\\", "▓", "▒", "░", "▄", "▀", "'"];
+        let mut splinters = Vec::with_capacity(SHARD_DUST_POOL);
+        if n > 0 {
+            for i in 0..SHARD_DUST_POOL {
+                let c = coords[(rng.random() * n as f64) as usize % n];
+                let nx = (c.column as f64 - center_x) / half_w;
+                let ny = (c.row as f64 - center_y) / half_h;
+                let dist = ((nx * nx + ny * ny).sqrt() * 0.7).clamp(0.0, 1.0);
+                let vx = nx * (14.0 + rng.random() * 20.0) + (rng.random() - 0.5) * 14.0;
+                let vy = ny * (6.0 + rng.random() * 8.0) + 4.0 + rng.random() * 9.0;
+                splinters.push(CrystalSplinter {
+                    start_x: c.column as f64,
+                    start_y: c.row as f64,
+                    vx,
+                    vy,
+                    delay: ((dist * 0.14 + rng.random() * 0.12) * fps).round() as usize,
+                    life: ((1.10 + rng.random() * 1.05) * fps).round().max(6.0) as usize,
+                    glint_phase: rng.random() * std::f64::consts::TAU,
+                    sym: splinter_syms[i % splinter_syms.len()],
+                });
+            }
+        }
+
+        // Deep, dark, jewel-toned purple & blue prophecy palette!
+        let prophecy_purple = color_rgb(&config.prophecy_purple); // #4c1d95
+        let prophecy_blue = color_rgb(&config.prophecy_blue); // #1d4ed8
+        let deep_midnight = [22u8, 17, 66]; // abyssal midnight indigo
+        let deep_indigo = [45u8, 34, 122]; // rich twilight indigo
+        let bright_violet = lerp_rgb_arr(prophecy_purple, [147, 88, 255], 0.55); // luminous royal violet
+        let cerulean_crest = lerp_rgb_arr(prophecy_blue, [96, 196, 255], 0.58); // glowing sapphire-cerulean crest
+        let pale_blue = color_rgb(&config.pale_blue); // #dcf4ff very light icy blue
         let crack_white = [245u8, 252, 255];
 
         let final_rgb = final_colors
@@ -514,24 +422,25 @@ impl ProphecyPlan {
                 cp.fg_color
                     .as_ref()
                     .map(color_rgb)
-                    .unwrap_or([186, 230, 253])
+                    .unwrap_or([91, 33, 182])
             })
             .collect();
 
+        let init_col = initial_text_color(config);
         let init_text: Vec<TextCellState> = coords
             .iter()
             .map(|&coord| TextCellState {
                 coord,
-                fg: Some(rgb_color(panel_glow)),
+                fg: Some(init_col),
                 visible: true,
             })
             .collect();
         let prev_text = init_text.clone();
 
-        let blank_overlay = PanelOverlayCell {
+        let blank_overlay = ProphecyOverlayCell {
             coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
             sym: " ",
-            fg: config.panel_blue,
+            fg: config.prophecy_blue,
             visible: false,
         };
 
@@ -540,11 +449,14 @@ impl ProphecyPlan {
             final_rgb,
             is_text_seam,
             text_shards,
-            panel_cells,
             motes,
-            panel_blue,
-            panel_deep,
-            panel_glow,
+            splinters,
+            deep_midnight,
+            deep_indigo,
+            prophecy_purple,
+            bright_violet,
+            prophecy_blue,
+            cerulean_crest,
             pale_blue,
             crack_white,
             anim_phase,
@@ -563,6 +475,39 @@ impl ProphecyPlan {
         }
     }
 
+    /// Sample the rich dark-and-deep purple/blue prophecy stained-glass field at `(col, row, phase)`.
+    fn sample_prophecy_rgb(&self, col: i64, row: i64, phase: f64) -> [u8; 3] {
+        let x = col as f64;
+        let y = row as f64;
+        // Flowing multi-layered stained-glass aurora currents across the letters!
+        let flow_a = (x * 0.14 - y * 0.34 + phase * 3.2).sin();
+        let flow_b = (x * 0.08 + y * 0.46 - phase * 2.1 + flow_a * 0.85).cos();
+        let flow_c = (x * 0.21 + y * 0.18 + phase * 1.65).sin();
+
+        // Hue blend between deep royal purple (0.0) and rich sapphire blue (1.0)
+        let hue_mix = (0.5 + 0.5 * (0.62 * flow_b + 0.38 * flow_c)).clamp(0.0, 1.0);
+        // Luminance depth: rich dark valleys -> vibrant jewel midtones -> glowing arcane crests!
+        let depth = (0.5 + 0.5 * (0.55 * flow_a + 0.45 * flow_b)).clamp(0.0, 1.0);
+
+        let purple_tone = if depth < 0.42 {
+            lerp_rgb_arr(self.deep_midnight, self.prophecy_purple, depth / 0.42)
+        } else if depth < 0.80 {
+            lerp_rgb_arr(self.prophecy_purple, self.bright_violet, (depth - 0.42) / 0.38)
+        } else {
+            lerp_rgb_arr(self.bright_violet, [196, 165, 255], (depth - 0.80) / 0.20)
+        };
+
+        let blue_tone = if depth < 0.42 {
+            lerp_rgb_arr(self.deep_midnight, self.deep_indigo, depth / 0.42)
+        } else if depth < 0.78 {
+            lerp_rgb_arr(self.deep_indigo, self.prophecy_blue, (depth - 0.42) / 0.36)
+        } else {
+            lerp_rgb_arr(self.prophecy_blue, self.cerulean_crest, (depth - 0.78) / 0.22)
+        };
+
+        lerp_rgb_arr(purple_tone, blue_tone, hue_mix)
+    }
+
     pub fn step(&mut self, canvas: &Canvas) -> Option<ProphecyFrame> {
         if self.frame >= self.total_frames {
             return None;
@@ -578,7 +523,8 @@ impl ProphecyPlan {
         let dt = 1.0 / self.fps;
 
         if f < self.shatter_frame {
-            // Phases 1–4: Animated glowing stained-glass prophecy -> slows -> freezes -> cracks & turns pale blue!
+            // Phases 1–4: Deep purple & blue flowing letters -> slow -> dead stop ->
+            // spiderweb cracks all over as the letters turn very light icy blue!
             let crack_t = if f < self.crack_start {
                 0.0
             } else {
@@ -587,97 +533,27 @@ impl ProphecyPlan {
                         / (self.shatter_frame - self.crack_start).max(1) as f64,
                 )
             };
-            let tremble_x = if crack_t > 0.74 && (f % 3 == 0) {
+            let tremble_x = if crack_t > 0.72 && (f % 3 == 0) {
                 if f % 2 == 0 { 1 } else { -1 }
             } else {
                 0
             };
 
-            // 1. Update stained-glass prophecy panel cells.
-            for (i, pc) in self.panel_cells.iter().enumerate() {
-                let c = pc.coord;
-                let wave = 0.5
-                    + 0.32 * (c.column as f64 * 0.14 - c.row as f64 * 0.28 + phase * 3.8).sin()
-                    + 0.18 * (c.column as f64 * 0.08 + c.row as f64 * 0.45 - phase * 2.3).cos();
-                let cracked = crack_t > pc.crack_threshold;
-
-                let coord = Coord::new(
-                    (c.column + if cracked { tremble_x } else { 0 }).clamp(canvas.left, canvas.right),
-                    c.row,
-                );
-
-                match pc.kind {
-                    PanelCellKind::Border(sym) => {
-                        let base = lerp_rgb_arr(self.panel_blue, self.panel_glow, wave);
-                        let pale = lerp_rgb_arr(base, self.pale_blue, crack_t);
-                        let col = if cracked && (pc.shard_id + i) % 4 == 0 {
-                            lerp_rgb_arr(pale, self.crack_white, 0.85)
-                        } else {
-                            pale
-                        };
-                        self.overlay[i] = PanelOverlayCell {
-                            coord,
-                            sym,
-                            fg: rgb_color(col),
-                            visible: true,
-                        };
-                    }
-                    PanelCellKind::CrackLine(csym) => {
-                        if cracked {
-                            let intensity = ((crack_t - pc.crack_threshold) * 3.5).clamp(0.0, 1.0);
-                            let col = lerp_rgb_arr(self.pale_blue, self.crack_white, intensity);
-                            self.overlay[i] = PanelOverlayCell {
-                                coord,
-                                sym: csym,
-                                fg: rgb_color(col),
-                                visible: true,
-                            };
-                        } else {
-                            // Before cracking: soft shimmering stained-glass tile!
-                            let base = lerp_rgb_arr(self.panel_deep, self.panel_blue, wave * 0.85);
-                            let col = lerp_rgb_arr(base, self.pale_blue, crack_t * 0.75);
-                            let sym = if wave > 0.72 { "▒" } else { "░" };
-                            self.overlay[i] = PanelOverlayCell {
-                                coord,
-                                sym,
-                                fg: rgb_color(col),
-                                visible: true,
-                            };
-                        }
-                    }
-                    PanelCellKind::Glass => {
-                        let base = lerp_rgb_arr(self.panel_deep, self.panel_blue, wave * 0.90);
-                        let col = lerp_rgb_arr(base, self.pale_blue, crack_t * 0.92);
-                        let sym = if crack_t > 0.65 && wave > 0.55 {
-                            "▒"
-                        } else if wave > 0.68 {
-                            "▒"
-                        } else {
-                            "░"
-                        };
-                        self.overlay[i] = PanelOverlayCell {
-                            coord,
-                            sym,
-                            fg: rgb_color(col),
-                            visible: true,
-                        };
-                    }
-                }
-            }
-
-            // 2. Update glowing prophecy letters inside the panel!
+            // 1. Update every letter character!
             for shard in &self.text_shards {
-                let reached = crack_t * 1.15 >= shard.crack_dist;
+                let reached = crack_t * 1.18 >= shard.crack_dist;
+                let local_crack = ((crack_t * 1.18 - shard.crack_dist) * 2.4).clamp(0.0, 1.0);
                 for &idx in &shard.members {
                     let c = self.coords[idx];
-                    let wave = 0.5
-                        + 0.34 * (c.column as f64 * 0.16 - c.row as f64 * 0.30 + phase * 4.2).sin()
-                        + 0.16 * (c.row as f64 * 0.50 - phase * 2.8).cos();
-                    let prophecy_text = lerp_rgb_arr(self.panel_glow, [224, 245, 255], wave * 0.75);
-                    let pale_shifted = lerp_rgb_arr(prophecy_text, self.pale_blue, crack_t);
+                    let deep_rgb = self.sample_prophecy_rgb(c.column, c.row, phase);
+                    // Smoothly turn the entire letter from deep purple/blue into very light icy blue!
+                    let pale_shifted = lerp_rgb_arr(deep_rgb, self.pale_blue, smoothstep(crack_t * 1.05));
                     let rgb = if reached && self.is_text_seam[idx] {
-                        let flash = ((crack_t * 1.15 - shard.crack_dist) * 3.0).clamp(0.0, 1.0);
-                        lerp_rgb_arr(pale_shifted, self.crack_white, flash)
+                        // Crisp bright ice-white fracture seams cracking all over the letters!
+                        lerp_rgb_arr(pale_shifted, self.crack_white, local_crack)
+                    } else if reached {
+                        // Subtle frosted pale-blue shimmer across each cracked shard face.
+                        lerp_rgb_arr(pale_shifted, self.crack_white, local_crack * 0.18)
                     } else {
                         pale_shifted
                     };
@@ -693,21 +569,26 @@ impl ProphecyPlan {
                 }
             }
 
-            // 3. Drifting arcane motes (visibly slow down and stop completely at `stop_frame`!).
+            // 2. Subtle floating purple/blue arcane motes around the letters (slow & freeze with the prophecy!).
             for (mi, m) in self.motes.iter().enumerate() {
                 if mi % 2 == 1 && crack_t < 0.25 {
                     continue;
                 }
-                let mx = m.base_x + (phase * 1.8 + m.phase).sin() * m.drift_x;
-                let my = m.base_y + (phase * m.drift_y) % 6.0 - 2.0;
+                let mx = m.base_x + (phase * 1.7 + m.phase).sin() * m.drift_x;
+                let my = m.base_y + (phase * m.drift_y) % 5.5 - 2.0;
                 let coord = Coord::new(mx.round() as i64, my.round() as i64);
                 if !canvas.coord_is_in_canvas(coord) {
                     continue;
                 }
-                let pulse = 0.5 + 0.5 * (phase * 5.2 + m.phase).sin();
-                let base = lerp_rgb_arr(self.panel_glow, self.pale_blue, 0.45 + 0.55 * crack_t);
-                let col = lerp_rgb_arr(base, self.crack_white, pulse * 0.65);
-                self.overlay[FRAME_POOL + mi] = PanelOverlayCell {
+                let pulse = 0.5 + 0.5 * (phase * 4.8 + m.phase).sin();
+                let jewel = if m.is_purple {
+                    self.bright_violet
+                } else {
+                    self.cerulean_crest
+                };
+                let shifted = lerp_rgb_arr(jewel, self.pale_blue, crack_t);
+                let col = lerp_rgb_arr(shifted, self.crack_white, pulse * 0.45);
+                self.overlay[mi] = ProphecyOverlayCell {
                     coord,
                     sym: m.sym,
                     fg: rgb_color(col),
@@ -715,60 +596,10 @@ impl ProphecyPlan {
                 };
             }
         } else if f < self.shatter_end {
-            // Phase 5: BEAUTIFUL CRYSTALLINE SHATTER!!
-            // Both the pale-blue glass panel and the crystalline letter shards break apart,
-            // sparkle with starlight glints, drift outward, and dissolve softly like glass snow!
+            // Phase 5: BEAUTIFUL PALE-BLUE CRYSTALLINE SHATTER!!
             let s_age = f - self.shatter_frame;
 
-            // 5a. Shattering glass panel shards.
-            for (i, pc) in self.panel_cells.iter().enumerate() {
-                if s_age < pc.shatter_delay {
-                    // Brief micro-stagger right at break moment: pure pale crystalline flash!
-                    self.overlay[i] = PanelOverlayCell {
-                        coord: pc.coord,
-                        sym: match pc.kind {
-                            PanelCellKind::Border(s) | PanelCellKind::CrackLine(s) => s,
-                            PanelCellKind::Glass => "▒",
-                        },
-                        fg: rgb_color(self.crack_white),
-                        visible: true,
-                    };
-                    continue;
-                }
-                let age = s_age - pc.shatter_delay;
-                if age >= pc.shatter_life {
-                    continue;
-                }
-                let t = age as f64 * dt;
-                let life = age as f64 / pc.shatter_life as f64;
-                // Gentle ethereal gravity + air drag so crystal shards float gracefully!
-                let drag = 1.0 - (-t * 1.4).exp();
-                let x = pc.coord.column as f64 + pc.shatter_vx * drag * 0.78;
-                let y = pc.coord.row as f64 + pc.shatter_vy * drag * 0.70 - 9.5 * t * t;
-                let coord = Coord::new(x.round() as i64, y.round() as i64);
-                if !canvas.coord_is_in_canvas(coord) {
-                    continue;
-                }
-                let sparkle = 0.5 + 0.5 * (t * 16.0 + pc.glint_phase).sin();
-                let bright = lerp_rgb_arr(self.pale_blue, self.crack_white, sparkle * 0.78);
-                let fade = (1.0 - smoothstep((life - 0.45) / 0.55)).clamp(0.0, 1.0);
-                let col = lerp_rgb_arr([0, 0, 0], bright, fade);
-                let sym = if life > 0.72 {
-                    "'"
-                } else if sparkle > 0.88 {
-                    "*"
-                } else {
-                    pc.shard_sym
-                };
-                self.overlay[i] = PanelOverlayCell {
-                    coord,
-                    sym,
-                    fg: rgb_color(col),
-                    visible: fade > 0.06,
-                };
-            }
-
-            // 5b. Shattering pale-blue letter shards tumbling gracefully!
+            // 5a. Shattering pale-blue letter shards tumbling & sparkling outward!
             for shard in &self.text_shards {
                 if s_age < shard.delay {
                     for &idx in &shard.members {
@@ -789,13 +620,13 @@ impl ProphecyPlan {
                 }
                 let t = age as f64 * dt;
                 let life = age as f64 / shard.life as f64;
-                let drag = 1.0 - (-t * 1.35).exp();
-                let cx = shard.home_cx + shard.vx * drag * 0.82;
-                let cy = shard.home_cy + shard.vy * drag * 0.72 - 10.5 * t * t;
+                let drag = 1.0 - (-t * 1.30).exp();
+                let cx = shard.home_cx + shard.vx * drag * 0.85;
+                let cy = shard.home_cy + shard.vy * drag * 0.74 - 10.0 * t * t;
                 let vis_ang = (shard.omega * t).sin() * 0.55;
                 let cos_a = vis_ang.cos();
                 let sin_a = vis_ang.sin();
-                let sparkle = 0.5 + 0.5 * (t * 15.0 + shard.glint_phase).sin();
+                let sparkle = 0.5 + 0.5 * (t * 16.0 + shard.glint_phase).sin();
                 let fade = (1.0 - smoothstep((life - 0.50) / 0.50)).clamp(0.0, 1.0);
 
                 for (&idx, &(ox, oy)) in shard.members.iter().zip(shard.offsets.iter()) {
@@ -809,9 +640,9 @@ impl ProphecyPlan {
                         continue;
                     }
                     let base = if self.is_text_seam[idx] {
-                        lerp_rgb_arr(self.pale_blue, self.crack_white, 0.55 + sparkle * 0.45)
+                        lerp_rgb_arr(self.pale_blue, self.crack_white, 0.60 + sparkle * 0.40)
                     } else {
-                        lerp_rgb_arr([148, 226, 255], self.pale_blue, 0.45 + sparkle * 0.45)
+                        lerp_rgb_arr([162, 230, 255], self.pale_blue, 0.50 + sparkle * 0.45)
                     };
                     let faded = lerp_rgb_arr([0, 0, 0], base, fade);
                     self.text_states[idx] = TextCellState {
@@ -822,7 +653,44 @@ impl ProphecyPlan {
                 }
             }
 
-            // 5c. Sparkling pale-blue crystal dust motes blooming outward!
+            // 5b. Delicate pale-blue crystal splinters spraying from the fractured letters!
+            for (si, sp) in self.splinters.iter().enumerate() {
+                if s_age < sp.delay {
+                    continue;
+                }
+                let age = s_age - sp.delay;
+                if age >= sp.life {
+                    continue;
+                }
+                let t = age as f64 * dt;
+                let life = age as f64 / sp.life as f64;
+                let drag = 1.0 - (-t * 1.45).exp();
+                let x = sp.start_x + sp.vx * drag * 0.82;
+                let y = sp.start_y + sp.vy * drag * 0.72 - 9.0 * t * t;
+                let coord = Coord::new(x.round() as i64, y.round() as i64);
+                if !canvas.coord_is_in_canvas(coord) {
+                    continue;
+                }
+                let sparkle = 0.5 + 0.5 * (t * 18.0 + sp.glint_phase).sin();
+                let fade = (1.0 - smoothstep((life - 0.42) / 0.58)).clamp(0.0, 1.0);
+                let bright = lerp_rgb_arr(self.pale_blue, self.crack_white, sparkle * 0.85);
+                let col = lerp_rgb_arr([0, 0, 0], bright, fade);
+                let sym = if life > 0.74 {
+                    "'"
+                } else if sparkle > 0.86 {
+                    "*"
+                } else {
+                    sp.sym
+                };
+                self.overlay[MOTE_POOL + si] = ProphecyOverlayCell {
+                    coord,
+                    sym,
+                    fg: rgb_color(col),
+                    visible: fade > 0.06,
+                };
+            }
+
+            // 5c. Motes bloom outward as glittering pale-blue glass dust!
             for (mi, m) in self.motes.iter().enumerate() {
                 if s_age >= m.burst_life {
                     continue;
@@ -830,7 +698,7 @@ impl ProphecyPlan {
                 let t = s_age as f64 * dt;
                 let life = s_age as f64 / m.burst_life as f64;
                 let x = m.base_x + m.burst_vx * t;
-                let y = m.base_y + m.burst_vy * t - 7.5 * t * t;
+                let y = m.base_y + m.burst_vy * t - 7.0 * t * t;
                 let coord = Coord::new(x.round() as i64, y.round() as i64);
                 if !canvas.coord_is_in_canvas(coord) {
                     continue;
@@ -839,15 +707,15 @@ impl ProphecyPlan {
                 let twinkle = 0.5 + 0.5 * (t * 20.0 + m.phase).sin();
                 let bright = lerp_rgb_arr(self.pale_blue, self.crack_white, twinkle);
                 let col = lerp_rgb_arr([0, 0, 0], bright, fade);
-                self.overlay[FRAME_POOL + mi] = PanelOverlayCell {
+                self.overlay[mi] = ProphecyOverlayCell {
                     coord,
-                    sym: if twinkle > 0.7 { "*" } else { m.sym },
+                    sym: if twinkle > 0.72 { "*" } else { m.sym },
                     fg: rgb_color(col),
                     visible: fade > 0.05,
                 };
             }
         } else {
-            // Phase 6: After the glass shatters away into darkness, the serene pale-blue title resolves cleanly!
+            // Phase 6: After the crystal dust fades into darkness, the deep purple-blue wordmark resolves cleanly!
             let rt = if f >= self.resolve_end {
                 1.0
             } else {
@@ -965,7 +833,7 @@ impl Effect for Prophecy {
         self.chars.clear();
         let mut coords = Vec::with_capacity(characters.len());
         let mut final_colors = Vec::with_capacity(characters.len());
-        let init_color = rgb_color(lerp_rgb_arr(color_rgb(&self.config.panel_blue), [125, 224, 255], 0.58));
+        let init_color = initial_text_color(&self.config);
 
         for id in characters {
             let (input_fg, input_bg, input_coord) = {

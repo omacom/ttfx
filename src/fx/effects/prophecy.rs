@@ -1,7 +1,7 @@
 //! prophecy on the fx engine (old engine: effects/prophecy.rs).
 
 use crate::effects::prophecy::{
-    OVERLAY_COUNT, ProphecyConfig, ProphecyPlan, overlay_layer,
+    OVERLAY_COUNT, ProphecyConfig, ProphecyPlan, initial_text_color, overlay_layer,
 };
 use crate::engine::animation::ExistingColorHandling;
 use crate::engine::error::EngineError;
@@ -9,7 +9,7 @@ use crate::engine::terminal::{CharacterFilter, CharacterSort};
 use crate::fx::run::Effect;
 use crate::fx::{Engine, Hooks};
 use crate::utils::geometry::Coord;
-use crate::utils::graphics::{Color, ColorPair, Gradient};
+use crate::utils::graphics::{ColorPair, Gradient};
 
 pub struct Prophecy {
     config: ProphecyConfig,
@@ -33,29 +33,6 @@ impl Hooks for Prophecy {}
 
 fn other(message: String) -> EngineError {
     EngineError::Other(message)
-}
-
-fn panel_init_color(panel_blue: &Color) -> Color {
-    let hex = panel_blue.rgb_color.as_bytes();
-    let byte = |hi: u8, lo: u8| -> u8 {
-        let nibble = |b: u8| match b {
-            b'0'..=b'9' => b - b'0',
-            b'a'..=b'f' => b - b'a' + 10,
-            b'A'..=b'F' => b - b'A' + 10,
-            _ => 0,
-        };
-        (nibble(hi) << 4) | nibble(lo)
-    };
-    let a = if hex.len() == 6 {
-        [byte(hex[0], hex[1]), byte(hex[2], hex[3]), byte(hex[4], hex[5])]
-    } else {
-        [29, 78, 216]
-    };
-    let b = [125u8, 224, 255];
-    let mix = |x: u8, y: u8| -> u8 {
-        (x as f64 + (y as f64 - x as f64) * 0.58).round().clamp(0.0, 255.0) as u8
-    };
-    Color::from_rgb(mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2]))
 }
 
 impl Effect for Prophecy {
@@ -88,7 +65,7 @@ impl Effect for Prophecy {
         self.chars.clear();
         let mut coords = Vec::with_capacity(characters.len());
         let mut final_colors = Vec::with_capacity(characters.len());
-        let init_color = panel_init_color(&self.config.panel_blue);
+        let init_color = initial_text_color(&self.config);
 
         for slot in characters {
             let input_coord = e.input_coord(slot);
