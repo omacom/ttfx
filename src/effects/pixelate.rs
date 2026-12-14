@@ -1,6 +1,6 @@
 //! Pixelate effect: starts as an ultra-chunky, almost unreadable retro mosaic
-//! with quantized CRT colors and scanline shading, then acceleratingly steps
-//! through sharper resolutions until locking cleanly into the crisp final logo.
+//! with quantized colors, then acceleratingly steps through many sharper
+//! resolutions until locking cleanly into the crisp final logo.
 
 use std::collections::HashMap;
 
@@ -115,7 +115,6 @@ pub(crate) struct PixelatePlan {
     reveal_frame: usize,
     dequant_frames: usize,
     total_frames: usize,
-    fps: f64,
     text_state: Vec<Option<Option<Color>>>, // None = hidden, Some(Some(c)) = tint, Some(None) = final
     mosaic: Vec<MosaicCell>,
     prev_mosaic: Vec<MosaicCell>,
@@ -149,18 +148,25 @@ impl PixelatePlan {
             .collect();
         let quant_rgb: Vec<[u8; 3]> = final_rgb.iter().map(|&c| retro_quantize(c, 4)).collect();
 
-        // Accelerating retro pixelation ladder:
-        // (block_w, block_h, duration_secs, color_levels, scanline_darken, min_coverage)
-        // Starts ultra-chunky & almost unreadable, then accelerates faster and faster
-        // while coverage-thresholded downsampling reveals the real letterforms!
-        let raw_ladder: [(i64, i64, f64, u8, bool, f64); 7] = [
-            (12, 5, 1.05, 3, true, 0.24),
-            (8, 4, 0.74, 3, true, 0.30),
-            (6, 3, 0.52, 4, true, 0.34),
-            (4, 2, 0.36, 4, true, 0.38),
-            (3, 2, 0.25, 5, false, 0.40),
-            (2, 2, 0.17, 6, false, 0.42),
-            (2, 1, 0.11, 8, false, 0.45),
+        // Accelerating pixelation ladder (14 crisp resolution steps, no scanlines):
+        // (block_w, block_h, duration_secs, color_levels, min_coverage)
+        // Starts ultra-chunky & almost unreadable, then accelerates smoothly through
+        // many intermediate resolutions until snapping into the crisp native logo!
+        let raw_ladder: [(i64, i64, f64, u8, f64); 14] = [
+            (18, 7, 1.05, 3, 0.18),
+            (15, 6, 0.88, 3, 0.21),
+            (13, 5, 0.74, 3, 0.24),
+            (11, 5, 0.62, 3, 0.26),
+            (9, 4, 0.52, 4, 0.29),
+            (8, 4, 0.43, 4, 0.31),
+            (7, 3, 0.36, 4, 0.33),
+            (6, 3, 0.30, 5, 0.35),
+            (5, 3, 0.25, 5, 0.37),
+            (4, 2, 0.21, 6, 0.39),
+            (3, 2, 0.17, 6, 0.41),
+            (3, 1, 0.14, 7, 0.43),
+            (2, 2, 0.11, 8, 0.44),
+            (2, 1, 0.08, 10, 0.46),
         ];
 
         let mut stages: Vec<MosaicStage> = Vec::new();
@@ -171,7 +177,7 @@ impl PixelatePlan {
             let text_w = (canvas.text_right - canvas.text_left + 1).max(1);
             let text_h = (canvas.text_top - canvas.text_bottom + 1).max(1);
 
-            for &(bw, bh, secs, color_levels, scanline, min_cov) in &raw_ladder {
+            for &(bw, bh, secs, color_levels, min_cov) in &raw_ladder {
                 // Clamp macro-block dimensions to fit gracefully on small/tight canvases too.
                 let eff_bw = bw.min(canvas.width.max(1));
                 let eff_bh = bh.min(canvas.height.max(1));
@@ -239,18 +245,8 @@ impl PixelatePlan {
                             if !canvas.coord_is_in_canvas(coord) {
                                 continue;
                             }
-                            // Subtle retro CRT scanline + pixel-grid shading between macro-pixels!
-                            let is_scan = scanline && (coord.row % 2 == 0);
-                            let is_seam = eff_bw >= 4 && dx == eff_bw - 1;
-                            let rgb = if is_scan {
-                                lerp_rgb_arr(lit_rgb, [12, 10, 22], 0.26)
-                            } else if is_seam {
-                                lerp_rgb_arr(lit_rgb, [16, 14, 28], 0.18)
-                            } else {
-                                lit_rgb
-                            };
-                            let sym = if density < eff_min_cov + 0.12 { "▓" } else { "█" };
-                            cell_map.insert(coord, (sym, rgb));
+                            let sym = if density < eff_min_cov + 0.10 { "▓" } else { "█" };
+                            cell_map.insert(coord, (sym, lit_rgb));
                         }
                     }
                 }
@@ -306,7 +302,6 @@ impl PixelatePlan {
             reveal_frame,
             dequant_frames,
             total_frames,
-            fps,
             text_state: vec![None; n],
             mosaic: vec![blank; max_cells],
             prev_mosaic: vec![blank; max_cells],
@@ -324,7 +319,6 @@ impl PixelatePlan {
         }
         let f = self.frame;
         self.frame += 1;
-        let t_sec = f as f64 / self.fps;
 
         for cell in &mut self.mosaic {
             cell.visible = false;
@@ -346,21 +340,16 @@ impl PixelatePlan {
                 .iter()
                 .find(|s| f >= s.start_frame && f < s.end_frame)
             {
-                // Brief crisp retro CRT flash on the first 2 frames of each resolution snap!
+                // Brief crisp flash on the first 2 frames of each resolution snap!
                 let snap_age = f - stage.start_frame;
-                let snap_flash = if snap_age < 3 {
-                    (1.0 - snap_age as f64 / 3.0) * 0.28
+                let snap_flash = if snap_age < 2 {
+                    (1.0 - snap_age as f64 / 2.0) * 0.20
                 } else {
                     0.0
                 };
-                // Subtle scrolling retro CRT scanline shimmer!
-                let scan_row = ((t_sec * 16.0).floor() as i64).rem_euclid(12);
 
                 for (i, &(coord, sym, base_rgb)) in stage.cells.iter().enumerate() {
                     let mut rgb = base_rgb;
-                    if (coord.row.rem_euclid(12) - scan_row).abs() == 0 {
-                        rgb = lerp_rgb_arr(rgb, [255, 255, 255], 0.14);
-                    }
                     if snap_flash > 0.01 {
                         rgb = lerp_rgb_arr(rgb, [255, 255, 255], snap_flash);
                     }

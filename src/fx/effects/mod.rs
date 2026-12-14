@@ -7,6 +7,7 @@ pub mod blackhole;
 pub mod blaze;
 pub mod bouncyballs;
 pub mod bubbles;
+pub mod bulge;
 pub mod burn;
 pub mod candle;
 pub mod circles;
@@ -14,18 +15,22 @@ pub mod colorshift;
 pub mod crumble;
 pub mod darkfountain;
 pub mod decrypt;
+pub mod duel;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
+pub mod golden;
 pub mod hangman;
 pub mod highlight;
 pub mod laseretch;
+pub mod mario;
 pub mod matrix;
 pub mod middleout;
 pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod overflow;
+pub mod piano;
 pub mod pixelate;
 pub mod pour;
 pub mod print;
@@ -52,6 +57,7 @@ pub mod typewriter;
 pub mod undertale;
 pub mod unstable;
 pub mod vhstape;
+pub mod water;
 pub mod waves;
 pub mod wipe;
 
@@ -67,6 +73,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
     }
     match command {
         EffectCommand::Decrypt(config) => Some(Box::new(decrypt::Decrypt::new(config.clone()))),
+        EffectCommand::Duel(config) => Some(Box::new(duel::Duel::new(config.clone()))),
         EffectCommand::Colorshift(config) => {
             Some(Box::new(colorshift::ColorShift::new(config.clone())))
         }
@@ -82,6 +89,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Temmie(config) => Some(Box::new(temmie::Temmie::new(config.clone()))),
         EffectCommand::Vhstape(config) => Some(Box::new(vhstape::VhsTape::new(config.clone()))),
+        EffectCommand::Water(config) => Some(Box::new(water::Water::new(config.clone()))),
         EffectCommand::Waves(config) => Some(Box::new(waves::Waves::new(config.clone()))),
         EffectCommand::Blackhole(config) => {
             Some(Box::new(blackhole::Blackhole::new(config.clone())))
@@ -100,13 +108,32 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Fireworks(config) => {
             Some(Box::new(fireworks::Fireworks::new(config.clone())))
         }
+        EffectCommand::Golden(config) => Some(Box::new(golden::Golden::new(config.clone()))),
         EffectCommand::Hangman(config) => Some(Box::new(hangman::Hangman::new(config.clone()))),
         EffectCommand::Laseretch(config) => {
             Some(Box::new(laseretch::LaserEtch::new(config.clone())))
         }
+        EffectCommand::Mario1_1(config) => Some(Box::new(mario::Mario::new(
+            config.clone(),
+            crate::effects::mario::MarioLevel::W1_1,
+        ))),
+        EffectCommand::Mario1_2(config) => Some(Box::new(mario::Mario::new(
+            config.clone(),
+            crate::effects::mario::MarioLevel::W1_2,
+        ))),
+        EffectCommand::Mario1_3(config) => Some(Box::new(mario::Mario::new(
+            config.clone(),
+            crate::effects::mario::MarioLevel::W1_3,
+        ))),
+        EffectCommand::Mario1_4(config) => Some(Box::new(mario::Mario::new(
+            config.clone(),
+            crate::effects::mario::MarioLevel::W1_4,
+        ))),
         EffectCommand::Swarm(config) => Some(Box::new(swarm::Swarm::new(config.clone()))),
         EffectCommand::Overflow(config) => Some(Box::new(overflow::Overflow::new(config.clone()))),
+        EffectCommand::Piano(config) => Some(Box::new(piano::Piano::new(config.clone()))),
         EffectCommand::Pixelate(config) => Some(Box::new(pixelate::Pixelate::new(config.clone()))),
+        EffectCommand::Bulge(config) => Some(Box::new(bulge::Bulge::new(config.clone()))),
         EffectCommand::Burn(config) => Some(Box::new(burn::Burn::new(config.clone()))),
         EffectCommand::Candle(config) => Some(Box::new(candle::Candle::new(config.clone()))),
         EffectCommand::Circles(config) => Some(Box::new(circles::Circles::new(config.clone()))),

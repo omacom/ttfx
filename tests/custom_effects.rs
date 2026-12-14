@@ -90,12 +90,20 @@ fn parse_frames(dump: &[u8]) -> Vec<String> {
 fn new_effects_match_between_reference_and_fx_engines() {
     for effect in [
         "blaze",
+        "bulge",
         "candle",
         "circles",
         "darkfountain",
+        "duel",
+        "golden",
         "hangman",
+        "mario1-1",
+        "mario1-2",
+        "mario1-3",
+        "mario1-4",
         "mushroom",
         "neon",
+        "piano",
         "pixelate",
         "prophecy",
         "robot",
@@ -104,6 +112,7 @@ fn new_effects_match_between_reference_and_fx_engines() {
         "temmie",
         "typewriter",
         "undertale",
+        "water",
     ] {
         let ref_out = run_parity_dump(effect, "0", SAMPLE_LOGO, "77");
         let fx_out = run_parity_dump(effect, "force", SAMPLE_LOGO, "77");
@@ -214,12 +223,20 @@ fn hangman_draws_gallows_and_body_parts_for_mistakes() {
 fn new_effects_handle_small_inputs() {
     for effect in [
         "blaze",
+        "bulge",
         "candle",
         "circles",
         "darkfountain",
+        "duel",
+        "golden",
         "hangman",
+        "mario1-1",
+        "mario1-2",
+        "mario1-3",
+        "mario1-4",
         "mushroom",
         "neon",
+        "piano",
         "pixelate",
         "prophecy",
         "robot",
@@ -228,6 +245,7 @@ fn new_effects_handle_small_inputs() {
         "temmie",
         "typewriter",
         "undertale",
+        "water",
     ] {
         for input in ["X", "OMARCHY"] {
             let ref_out = run_parity_dump(effect, "0", input, "5");
@@ -333,7 +351,20 @@ fn neon_rejects_non_finite_duration() {
 fn mushroom_and_undertale_preserve_dynamic_input_colors() {
     let bin = env!("CARGO_BIN_EXE_ttfx");
     let colored_input = "\x1b[38;2;12;34;56m\x1b[48;2;78;90;12mHI\x1b[0m";
-    for effect in ["mushroom", "undertale"] {
+    for effect in [
+        "bulge",
+        "duel",
+        "golden",
+        "mario1-1",
+        "mario1-2",
+        "mario1-3",
+        "mario1-4",
+        "mushroom",
+        "piano",
+        "pixelate",
+        "undertale",
+        "water",
+    ] {
         let mut outs = Vec::new();
         for fx_env in ["0", "force"] {
             let mut child = Command::new(bin)
