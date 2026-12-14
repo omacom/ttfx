@@ -594,31 +594,137 @@ pub(crate) fn highlight_color(
 // Sorting algorithm trace recorders (all operate on permutations of 0..n)
 // ---------------------------------------------------------------------------
 
+struct OpRecorder {
+    ops: Vec<SortOp>,
+    compare_stride: usize,
+    compare_seen: usize,
+    compare_recorded: usize,
+    max_compares: usize,
+}
+
+impl OpRecorder {
+    fn new(n: usize) -> Self {
+        if n <= 256 {
+            OpRecorder {
+                ops: Vec::new(),
+                compare_stride: 1,
+                compare_seen: 0,
+                compare_recorded: 0,
+                max_compares: usize::MAX,
+            }
+        } else {
+            let approx_cmp = n.saturating_mul(n) / 2;
+            let max_compares = 8_192usize;
+            let compare_stride = (approx_cmp / max_compares).max(1);
+            OpRecorder {
+                ops: Vec::with_capacity(n.saturating_mul(4).min(32_768)),
+                compare_stride,
+                compare_seen: 0,
+                compare_recorded: 0,
+                max_compares,
+            }
+        }
+    }
+
+    #[inline]
+    fn compare(&mut self, a: usize, b: usize, pivot: Option<usize>) {
+        if self.compare_recorded >= self.max_compares {
+            return;
+        }
+        let idx = self.compare_seen;
+        self.compare_seen = self.compare_seen.wrapping_add(1);
+        if self.compare_stride == 1 || idx % self.compare_stride == 0 {
+            self.compare_recorded += 1;
+            self.ops.push(SortOp::Compare { a, b, pivot });
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, op: SortOp) {
+        self.ops.push(op);
+    }
+}
+
+/// For very wide inputs (`n > 256`), pre-reduce inversions with shrinking Shell
+/// gaps (`>= 4`) so quadratic swap-heavy sorts stay bounded in memory and time
+/// while still finishing with their characteristic final pass.
+fn record_gap_prereduce(arr: &mut [usize], ops: &mut OpRecorder) {
+    let n = arr.len();
+    let mut gaps = vec![4usize, 10, 23, 57, 132, 301, 701];
+    while *gaps.last().unwrap() < n {
+        let next = ((*gaps.last().unwrap() as f64) * 2.25).round() as usize;
+        gaps.push(next.max(gaps.last().unwrap() + 1));
+    }
+    for &gap in gaps.iter().rev() {
+        if gap >= n {
+            continue;
+        }
+        for i in gap..n {
+            let mut j = i;
+            while j >= gap {
+                ops.compare(j - gap, j, Some(i));
+                if arr[j - gap] > arr[j] {
+                    arr.swap(j - gap, j);
+                    ops.push(SortOp::Swap {
+                        a: j - gap,
+                        b: j,
+                        pivot: Some(i),
+                    });
+                    j -= gap;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn record_sort_ops(algorithm: SortAlgorithm, initial: &[usize]) -> Vec<SortOp> {
     let mut arr = initial.to_vec();
-    let mut ops = Vec::new();
     let n = arr.len();
     if n < 2 {
-        return ops;
+        return Vec::new();
     }
+    let mut ops = OpRecorder::new(n);
+    let wide = n > 256;
     match algorithm {
         SortAlgorithm::Quicksort => record_quicksort(&mut arr, 0, n - 1, &mut ops),
         SortAlgorithm::MergeSort => record_mergesort(&mut arr, 0, n, &mut ops),
         SortAlgorithm::HeapSort => record_heapsort(&mut arr, &mut ops),
         SortAlgorithm::ShellSort => record_shellsort(&mut arr, &mut ops),
-        SortAlgorithm::InsertionSort => record_insertionsort(&mut arr, &mut ops),
-        SortAlgorithm::BubbleSort => record_bubblesort(&mut arr, &mut ops),
-        SortAlgorithm::CocktailShakerSort => record_cocktail_shaker(&mut arr, &mut ops),
+        SortAlgorithm::InsertionSort => {
+            if wide {
+                record_gap_prereduce(&mut arr, &mut ops);
+            }
+            record_insertionsort(&mut arr, &mut ops);
+        }
+        SortAlgorithm::BubbleSort => {
+            if wide {
+                record_gap_prereduce(&mut arr, &mut ops);
+            }
+            record_bubblesort(&mut arr, &mut ops);
+        }
+        SortAlgorithm::CocktailShakerSort => {
+            if wide {
+                record_gap_prereduce(&mut arr, &mut ops);
+            }
+            record_cocktail_shaker(&mut arr, &mut ops);
+        }
         SortAlgorithm::SelectionSort => record_selectionsort(&mut arr, &mut ops),
         SortAlgorithm::CombSort => record_combsort(&mut arr, &mut ops),
-        SortAlgorithm::GnomeSort => record_gnomesort(&mut arr, &mut ops),
+        SortAlgorithm::GnomeSort => {
+            if wide {
+                record_gap_prereduce(&mut arr, &mut ops);
+            }
+            record_gnomesort(&mut arr, &mut ops);
+        }
         SortAlgorithm::PancakeSort => record_pancakesort(&mut arr, &mut ops),
         SortAlgorithm::CycleSort => record_cyclesort(&mut arr, &mut ops),
     }
-    ops
+    ops.ops
 }
 
-fn record_quicksort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortOp>) {
+fn record_quicksort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut OpRecorder) {
     if lo >= hi {
         return;
     }
@@ -651,11 +757,7 @@ fn record_quicksort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortO
     let pivot_val = arr[hi];
     let mut i = lo;
     for j in lo..hi {
-        ops.push(SortOp::Compare {
-            a: j,
-            b: hi,
-            pivot: Some(hi),
-        });
+        ops.compare(j, hi, Some(hi));
         if arr[j] < pivot_val {
             if i != j {
                 arr.swap(i, j);
@@ -684,7 +786,7 @@ fn record_quicksort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortO
     }
 }
 
-fn record_mergesort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortOp>) {
+fn record_mergesort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut OpRecorder) {
     if hi - lo <= 1 {
         return;
     }
@@ -696,11 +798,7 @@ fn record_mergesort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortO
     let mut end_left = mid;
     let mut j = mid;
     while i < end_left && j < hi {
-        ops.push(SortOp::Compare {
-            a: i,
-            b: j,
-            pivot: Some(end_left.min(hi - 1)),
-        });
+        ops.compare(i, j, Some(end_left.min(hi - 1)));
         if arr[i] <= arr[j] {
             i += 1;
         } else {
@@ -713,7 +811,7 @@ fn record_mergesort(arr: &mut [usize], lo: usize, hi: usize, ops: &mut Vec<SortO
     }
 }
 
-fn record_heapsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_heapsort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for root in (0..n / 2).rev() {
         sift_down(arr, root, n, ops);
@@ -729,28 +827,20 @@ fn record_heapsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn sift_down(arr: &mut [usize], mut root: usize, end: usize, ops: &mut Vec<SortOp>) {
+fn sift_down(arr: &mut [usize], mut root: usize, end: usize, ops: &mut OpRecorder) {
     loop {
         let left = 2 * root + 1;
         if left >= end {
             break;
         }
         let mut largest = root;
-        ops.push(SortOp::Compare {
-            a: left,
-            b: largest,
-            pivot: Some(root),
-        });
+        ops.compare(left, largest, Some(root));
         if arr[left] > arr[largest] {
             largest = left;
         }
         let right = left + 1;
         if right < end {
-            ops.push(SortOp::Compare {
-                a: right,
-                b: largest,
-                pivot: Some(root),
-            });
+            ops.compare(right, largest, Some(root));
             if arr[right] > arr[largest] {
                 largest = right;
             }
@@ -768,7 +858,7 @@ fn sift_down(arr: &mut [usize], mut root: usize, end: usize, ops: &mut Vec<SortO
     }
 }
 
-fn record_shellsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_shellsort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     let mut gaps = vec![1usize, 4, 10, 23, 57, 132, 301, 701];
     while *gaps.last().unwrap() < n {
@@ -782,11 +872,7 @@ fn record_shellsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
         for i in gap..n {
             let mut j = i;
             while j >= gap {
-                ops.push(SortOp::Compare {
-                    a: j - gap,
-                    b: j,
-                    pivot: Some(i),
-                });
+                ops.compare(j - gap, j, Some(i));
                 if arr[j - gap] > arr[j] {
                     arr.swap(j - gap, j);
                     ops.push(SortOp::Swap {
@@ -803,16 +889,12 @@ fn record_shellsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_insertionsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_insertionsort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for i in 1..n {
         let mut j = i;
         while j > 0 {
-            ops.push(SortOp::Compare {
-                a: j - 1,
-                b: j,
-                pivot: Some(i),
-            });
+            ops.compare(j - 1, j, Some(i));
             if arr[j - 1] > arr[j] {
                 arr.swap(j - 1, j);
                 ops.push(SortOp::Swap {
@@ -828,17 +910,13 @@ fn record_insertionsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_bubblesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_bubblesort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for pass in 0..n {
         let mut swapped = false;
         let limit = n - 1 - pass;
         for i in 0..limit {
-            ops.push(SortOp::Compare {
-                a: i,
-                b: i + 1,
-                pivot: None,
-            });
+            ops.compare(i, i + 1, None);
             if arr[i] > arr[i + 1] {
                 arr.swap(i, i + 1);
                 ops.push(SortOp::Swap {
@@ -855,17 +933,13 @@ fn record_bubblesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_cocktail_shaker(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_cocktail_shaker(arr: &mut [usize], ops: &mut OpRecorder) {
     let mut start = 0usize;
     let mut end = arr.len() - 1;
     while start < end {
         let mut swapped = false;
         for i in start..end {
-            ops.push(SortOp::Compare {
-                a: i,
-                b: i + 1,
-                pivot: None,
-            });
+            ops.compare(i, i + 1, None);
             if arr[i] > arr[i + 1] {
                 arr.swap(i, i + 1);
                 ops.push(SortOp::Swap {
@@ -882,11 +956,7 @@ fn record_cocktail_shaker(arr: &mut [usize], ops: &mut Vec<SortOp>) {
         end -= 1;
         swapped = false;
         for i in (start..end).rev() {
-            ops.push(SortOp::Compare {
-                a: i,
-                b: i + 1,
-                pivot: None,
-            });
+            ops.compare(i, i + 1, None);
             if arr[i] > arr[i + 1] {
                 arr.swap(i, i + 1);
                 ops.push(SortOp::Swap {
@@ -904,16 +974,12 @@ fn record_cocktail_shaker(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_selectionsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_selectionsort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for i in 0..n - 1 {
         let mut min_idx = i;
         for j in (i + 1)..n {
-            ops.push(SortOp::Compare {
-                a: j,
-                b: min_idx,
-                pivot: Some(min_idx),
-            });
+            ops.compare(j, min_idx, Some(min_idx));
             if arr[j] < arr[min_idx] {
                 min_idx = j;
             }
@@ -929,7 +995,7 @@ fn record_selectionsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_combsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_combsort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     let mut gap = n;
     let mut swapped = true;
@@ -937,11 +1003,7 @@ fn record_combsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
         gap = ((gap as f64) / 1.3).floor().max(1.0) as usize;
         swapped = false;
         for i in 0..(n - gap) {
-            ops.push(SortOp::Compare {
-                a: i,
-                b: i + gap,
-                pivot: None,
-            });
+            ops.compare(i, i + gap, None);
             if arr[i] > arr[i + gap] {
                 arr.swap(i, i + gap);
                 ops.push(SortOp::Swap {
@@ -955,7 +1017,7 @@ fn record_combsort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_gnomesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_gnomesort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     let mut idx = 0usize;
     while idx < n {
@@ -963,11 +1025,7 @@ fn record_gnomesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
             idx += 1;
             continue;
         }
-        ops.push(SortOp::Compare {
-            a: idx - 1,
-            b: idx,
-            pivot: Some(idx),
-        });
+        ops.compare(idx - 1, idx, Some(idx));
         if arr[idx - 1] <= arr[idx] {
             idx += 1;
         } else {
@@ -982,16 +1040,12 @@ fn record_gnomesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_pancakesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_pancakesort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for curr_size in (2..=n).rev() {
         let mut max_idx = 0usize;
         for i in 1..curr_size {
-            ops.push(SortOp::Compare {
-                a: i,
-                b: max_idx,
-                pivot: Some(max_idx),
-            });
+            ops.compare(i, max_idx, Some(max_idx));
             if arr[i] > arr[max_idx] {
                 max_idx = i;
             }
@@ -1007,17 +1061,13 @@ fn record_pancakesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
     }
 }
 
-fn record_cyclesort(arr: &mut [usize], ops: &mut Vec<SortOp>) {
+fn record_cyclesort(arr: &mut [usize], ops: &mut OpRecorder) {
     let n = arr.len();
     for cycle_start in 0..(n - 1) {
         loop {
             let mut pos = cycle_start;
             for i in (cycle_start + 1)..n {
-                ops.push(SortOp::Compare {
-                    a: cycle_start,
-                    b: i,
-                    pivot: Some(pos),
-                });
+                ops.compare(cycle_start, i, Some(pos));
                 if arr[i] < arr[cycle_start] {
                     pos += 1;
                 }

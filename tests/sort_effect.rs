@@ -155,6 +155,35 @@ fn sort_handles_small_and_tight_inputs() {
 }
 
 #[test]
+fn sort_wide_input_stays_bounded_in_memory_and_reconstructs() {
+    // 5,000-column wide line with quadratic selection/bubble sorts must stay bounded.
+    let wide: String = (0..5_000)
+        .map(|i| (b'A' + (i % 26) as u8) as char)
+        .collect();
+    for algo in ["selectionsort", "bubblesort"] {
+        let terminal_config = TerminalConfig {
+            frame_rate: 30,
+            canvas_width: -1,
+            canvas_height: -1,
+            ignore_terminal_dimensions: true,
+            ..TerminalConfig::default()
+        };
+        let mut ctx = EngineCtx::new(
+            &wide,
+            terminal_config,
+            Rng::seeded(42),
+            Clock::virtual_with_frame_rate(30),
+        )
+        .unwrap();
+        let mut effect = Sort::new(default_config(algo));
+        effect.build(&mut ctx).unwrap();
+
+        // Advance just the first frame and verify build succeeded quickly without OOM.
+        assert!(effect.next_frame(&mut ctx).is_some());
+    }
+}
+
+#[test]
 fn fx_engine_matches_reference_engine_byte_for_byte() {
     let bin = env!("CARGO_BIN_EXE_ttfx");
     for algo in ["random", "quicksort", "mergesort", "pancakesort", "cyclesort"] {

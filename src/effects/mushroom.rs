@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use clap::Args;
 
 use crate::cli::parse_color;
+use crate::engine::animation::ExistingColorHandling;
 use crate::engine::canvas::Canvas;
 use crate::engine::character::CharId;
 use crate::engine::ctx::{EffectHooks, EngineCtx};
@@ -51,7 +52,7 @@ pub(crate) struct LetterCellUpdate {
     pub idx: usize,
     pub coord: Coord,
     pub sym_override: Option<&'static str>,
-    pub fg: Color,
+    pub fg: Option<Color>, // None = restore original input ColorPair (dynamic mode)
     pub bg: Option<Color>,
     pub visible: bool,
 }
@@ -188,7 +189,8 @@ pub(crate) struct MushroomPlan {
     fallen_cells: Vec<FallenCell>,
     decor_cells: Vec<CellVisual>,
     prev_decor_cells: Vec<CellVisual>,
-    prev_letter_state: Vec<Option<(Coord, Option<&'static str>, Color, Option<Color>, bool)>>,
+    prev_letter_state: Vec<Option<(Coord, Option<&'static str>, Option<Color>, Option<Color>, bool)>>,
+    dynamic: bool,
     total_frames: usize,
     frame: usize,
 }
@@ -217,6 +219,7 @@ impl MushroomPlan {
         config: &MushroomConfig,
         canvas: &Canvas,
         coords: &[Coord],
+        dynamic: bool,
         frame_rate: i64,
         rng: &mut Rng,
     ) -> Self {
@@ -422,6 +425,7 @@ impl MushroomPlan {
             decor_cells: vec![blank; decor_len],
             prev_decor_cells: vec![blank; decor_len],
             prev_letter_state: vec![None; n],
+            dynamic,
             total_frames,
             frame: 0,
         }
@@ -447,10 +451,10 @@ impl MushroomPlan {
                 let home = self.coords[idx];
                 let jitter = self.decay_jitter[idx];
 
-                let desired: (Coord, Option<&'static str>, Color, Option<Color>, bool) =
+                let desired: (Coord, Option<&'static str>, Option<Color>, Option<Color>, bool) =
                     if f < letter.decay_start {
                         let rgb = self.fresh_rgb[idx];
-                        (home, None, Color::from_rgb(rgb[0], rgb[1], rgb[2]), None, true)
+                        (home, None, Some(Color::from_rgb(rgb[0], rgb[1], rgb[2])), None, true)
                     } else if f < letter.flop_start {
                         // Smooth decay in place — zero jumping!
                         let span = (letter.flop_start - letter.decay_start).max(1) as f64;
@@ -464,7 +468,7 @@ impl MushroomPlan {
                         } else {
                             None
                         };
-                        (home, sym, fg, None, true)
+                        (home, sym, Some(fg), None, true)
                     } else if f < letter.flop_end {
                         // Continuous jump-free flopping down onto `rest_row`!
                         let span = (letter.flop_end - letter.flop_start).max(1) as f64;
@@ -476,13 +480,13 @@ impl MushroomPlan {
                             Some("▒")
                         };
                         let fg = lerp_rgb(self.decay_rgb[idx], [56, 43, 30], t * 0.55);
-                        (pos, sym, fg, None, true)
+                        (pos, sym, Some(fg), None, true)
                     } else if f < letter.sprout_start {
                         // Fallen letter is now rendered persistently on layer 1 beneath.
                         (
                             flop_coord(home, letter, 1.0, canvas),
                             Some("░"),
-                            Color::from_rgb(56, 43, 30),
+                            Some(Color::from_rgb(56, 43, 30)),
                             None,
                             false,
                         )
@@ -506,37 +510,41 @@ impl MushroomPlan {
                             (home.row + rise_offset).max(letter.min_row),
                         );
 
-                        let fg = match self.part_role[idx] {
-                            MushroomPart::Cap => {
-                                let shade = if home.row == letter.max_row {
-                                    self.cap_hi_rgb
-                                } else {
-                                    self.cap_rgb
-                                };
-                                Color::from_rgb(shade[0], shade[1], shade[2])
-                            }
-                            MushroomPart::Spot => Color::from_rgb(
-                                self.spot_rgb[0],
-                                self.spot_rgb[1],
-                                self.spot_rgb[2],
-                            ),
-                            MushroomPart::Gill => Color::from_rgb(
-                                self.gill_rgb[0],
-                                self.gill_rgb[1],
-                                self.gill_rgb[2],
-                            ),
-                            MushroomPart::Stem => {
-                                let shade = if (home.column - letter.min_col) % 2 == 0 {
-                                    self.stem_rgb
-                                } else {
-                                    self.stem_shade_rgb
-                                };
-                                Color::from_rgb(shade[0], shade[1], shade[2])
-                            }
-                        };
+                        if self.dynamic && f >= letter.sprout_end {
+                            (pos, None, None, None, visible)
+                        } else {
+                            let fg = match self.part_role[idx] {
+                                MushroomPart::Cap => {
+                                    let shade = if home.row == letter.max_row {
+                                        self.cap_hi_rgb
+                                    } else {
+                                        self.cap_rgb
+                                    };
+                                    Color::from_rgb(shade[0], shade[1], shade[2])
+                                }
+                                MushroomPart::Spot => Color::from_rgb(
+                                    self.spot_rgb[0],
+                                    self.spot_rgb[1],
+                                    self.spot_rgb[2],
+                                ),
+                                MushroomPart::Gill => Color::from_rgb(
+                                    self.gill_rgb[0],
+                                    self.gill_rgb[1],
+                                    self.gill_rgb[2],
+                                ),
+                                MushroomPart::Stem => {
+                                    let shade = if (home.column - letter.min_col) % 2 == 0 {
+                                        self.stem_rgb
+                                    } else {
+                                        self.stem_shade_rgb
+                                    };
+                                    Color::from_rgb(shade[0], shade[1], shade[2])
+                                }
+                            };
 
-                        // Always uses the original input text/block symbol — zero circle glyphs!
-                        (pos, None, fg, None, visible)
+                            // Always uses the original input text/block symbol — zero circle glyphs!
+                            (pos, None, Some(fg), None, visible)
+                        }
                     };
 
                 if self.prev_letter_state[idx] != Some(desired) {
@@ -590,7 +598,7 @@ impl MushroomPlan {
 
 pub struct Mushroom {
     config: MushroomConfig,
-    chars: Vec<CharId>,
+    chars: Vec<(CharId, ColorPair)>,
     decor_ids: Vec<CharId>,
     plan: Option<MushroomPlan>,
 }
@@ -618,6 +626,7 @@ impl EffectHooks for Mushroom {
 
 impl Effect for Mushroom {
     fn build(&mut self, ctx: &mut EngineCtx) -> Result<(), EngineError> {
+        let dynamic = ctx.terminal.config.existing_color_handling == ExistingColorHandling::Dynamic;
         let characters = ctx.terminal.get_characters(
             &mut ctx.rng,
             CharacterFilter::default(),
@@ -627,16 +636,30 @@ impl Effect for Mushroom {
         self.chars.clear();
         let mut coords = Vec::with_capacity(characters.len());
         for id in characters {
-            let coord = ctx.terminal.arena[id.0 as usize].input_coord;
+            let (input_fg, input_bg, coord) = {
+                let ch = &ctx.terminal.arena[id.0 as usize];
+                (
+                    ch.animation.input_fg_color,
+                    ch.animation.input_bg_color,
+                    ch.input_coord,
+                )
+            };
             ctx.terminal.arena[id.0 as usize].layer = 2;
             ctx.terminal.set_character_visibility(id, true);
-            self.chars.push(id);
+            self.chars.push((id, ColorPair::new(input_fg, input_bg)));
             coords.push(coord);
         }
 
         let canvas = ctx.terminal.canvas.clone();
         let frame_rate = ctx.terminal.config.frame_rate;
-        let plan = MushroomPlan::build(&self.config, &canvas, &coords, frame_rate, &mut ctx.rng);
+        let plan = MushroomPlan::build(
+            &self.config,
+            &canvas,
+            &coords,
+            dynamic,
+            frame_rate,
+            &mut ctx.rng,
+        );
 
         self.decor_ids.clear();
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
@@ -656,18 +679,18 @@ impl Effect for Mushroom {
         let mf = self.plan.as_mut()?.step(&canvas)?;
 
         for upd in mf.letter_updates {
-            let id = self.chars[upd.idx];
+            let (id, saved_colors) = self.chars[upd.idx];
             let ch = &mut ctx.terminal.arena[id.0 as usize];
             ch.motion.set_coordinate(upd.coord);
             let input_sym = ch.input_symbol.clone();
             let sym = upd.sym_override.unwrap_or(&input_sym);
             let uses_pre = ch.uses_input_preexisting_colors;
-            ch.animation.set_appearance(
-                &input_sym,
-                uses_pre,
-                Some(sym),
-                Some(ColorPair::new(Some(upd.fg), upd.bg)),
-            );
+            let pair = match upd.fg {
+                Some(fg) => ColorPair::new(Some(fg), upd.bg),
+                None => saved_colors,
+            };
+            ch.animation
+                .set_appearance(&input_sym, uses_pre, Some(sym), Some(pair));
             ctx.terminal.set_character_visibility(id, upd.visible);
         }
 

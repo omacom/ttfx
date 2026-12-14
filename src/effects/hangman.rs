@@ -334,7 +334,7 @@ pub(crate) struct HangmanPlan {
     /// All overlay cells (gallows + 6 body parts + underlines + status HUD).
     overlay: Vec<OverlayCell>,
     prev_overlay: Vec<OverlayCell>,
-    body_overlay_start: usize,
+    body_overlay_start: Option<usize>,
     underline_ranges: Vec<(usize, usize)>,
     /// HUD overlay indices for:
     /// - "GUESS: X ✓" (10 cells)
@@ -478,50 +478,54 @@ impl HangmanPlan {
             .unwrap_or(intro_frames);
         let total_frames = end_of_turns + hold_frames;
 
-        // Lay out gallows + HUD cleanly above the logo (or left if canvas is short).
+        // Lay out gallows + HUD cleanly above the logo (or strictly to the left if
+        // the canvas is short). Skip the gallows completely on tight canvases where
+        // no clear non-overlapping area exists so finished text is never covered.
         let above_space = canvas.top - canvas.text_top;
         let left_space = canvas.text_left - canvas.left;
-        let (gx, gy, hud_x, hud_y) = if above_space >= 8 {
+        let (gallows_pos, hud_x, hud_y) = if above_space >= 8 {
             let gy = canvas.text_top + 2;
             let block_w = 34i64;
             let gx = (canvas.center_column - block_w / 2).max(canvas.left + 1);
-            (gx, gy, Some(gx + 11), Some(gy + 4))
+            (Some((gx, gy)), Some(gx + 11), Some(gy + 4))
         } else if left_space >= 11 && canvas.height >= 7 {
             let gx = (canvas.text_left - 11).max(canvas.left);
             let gy = (canvas.text_center_row - 3)
                 .max(canvas.bottom)
                 .min(canvas.top - 6);
-            (gx, gy, None, None)
+            (Some((gx, gy)), None, None)
         } else {
-            let gy = (canvas.top - 6).max(canvas.bottom);
-            let gx = canvas.left;
-            (gx, gy, None, None)
+            (None, None, None)
         };
 
         let mut overlay: Vec<OverlayCell> = Vec::new();
 
-        // 1. Gallows frame (always visible when in canvas).
-        for &(dx, dy, sym) in &GALLOWS_CELLS {
-            let coord = Coord::new(gx + dx, gy + dy);
-            overlay.push(OverlayCell {
-                coord,
-                sym,
-                color: config.gallows_color,
-                visible: canvas.coord_is_in_canvas(coord),
-            });
-        }
+        // 1 & 2. Gallows frame + 6 additive body parts (only when clear space exists).
+        let body_overlay_start = if let Some((gx, gy)) = gallows_pos {
+            for &(dx, dy, sym) in &GALLOWS_CELLS {
+                let coord = Coord::new(gx + dx, gy + dy);
+                overlay.push(OverlayCell {
+                    coord,
+                    sym,
+                    color: config.gallows_color,
+                    visible: canvas.coord_is_in_canvas(coord),
+                });
+            }
 
-        // 2. 6 additive body parts (Part 7 replaces Part 1 head with 'X' if mistakes == 7).
-        let body_overlay_start = overlay.len();
-        for &(dx, dy, sym) in &BODY_PART_CELLS {
-            let coord = Coord::new(gx + dx, gy + dy);
-            overlay.push(OverlayCell {
-                coord,
-                sym,
-                color: config.body_color,
-                visible: false,
-            });
-        }
+            let b_start = overlay.len();
+            for &(dx, dy, sym) in &BODY_PART_CELLS {
+                let coord = Coord::new(gx + dx, gy + dy);
+                overlay.push(OverlayCell {
+                    coord,
+                    sym,
+                    color: config.body_color,
+                    visible: false,
+                });
+            }
+            Some(b_start)
+        } else {
+            None
+        };
 
         // 3. Underlines beneath each letter component (if room below text).
         let blank_color = Color::from_rgb(88, 91, 112);
@@ -708,28 +712,31 @@ impl HangmanPlan {
             }
         }
 
-        // Update 7-part hangman body visuals on the gallows.
-        for part_idx in 0..6 {
-            if let Some(drawn_at) = self.body_part_drawn_at[part_idx] {
-                let cell = &mut self.overlay[self.body_overlay_start + part_idx];
-                cell.visible = canvas.coord_is_in_canvas(cell.coord);
-                let age = f.saturating_sub(drawn_at);
-                if age < self.settle_frames {
-                    let t = age as f64 / self.settle_frames as f64;
-                    cell.color = lerp_rgb(self.wrong_rgb, self.body_rgb, t);
-                } else {
-                    cell.color = Color::from_rgb(self.body_rgb[0], self.body_rgb[1], self.body_rgb[2]);
+        // Update 7-part hangman body visuals on the gallows (when gallows fits).
+        if let Some(body_start) = self.body_overlay_start {
+            for part_idx in 0..6 {
+                if let Some(drawn_at) = self.body_part_drawn_at[part_idx] {
+                    let cell = &mut self.overlay[body_start + part_idx];
+                    cell.visible = canvas.coord_is_in_canvas(cell.coord);
+                    let age = f.saturating_sub(drawn_at);
+                    if age < self.settle_frames {
+                        let t = age as f64 / self.settle_frames as f64;
+                        cell.color = lerp_rgb(self.wrong_rgb, self.body_rgb, t);
+                    } else {
+                        cell.color =
+                            Color::from_rgb(self.body_rgb[0], self.body_rgb[1], self.body_rgb[2]);
+                    }
                 }
             }
-        }
-        // Part 7 (if mistakes == 7): marks the head with fatal 'X' in coral red!
-        if let Some(drawn_at) = self.body_part_drawn_at[6] {
-            let head = &mut self.overlay[self.body_overlay_start];
-            head.sym = "X";
-            head.visible = canvas.coord_is_in_canvas(head.coord);
-            let age = f.saturating_sub(drawn_at);
-            let t = (age as f64 / self.settle_frames as f64).min(1.0);
-            head.color = lerp_rgb([255, 255, 255], self.wrong_rgb, t);
+            // Part 7 (if mistakes == 7): marks the head with fatal 'X' in coral red!
+            if let Some(drawn_at) = self.body_part_drawn_at[6] {
+                let head = &mut self.overlay[body_start];
+                head.sym = "X";
+                head.visible = canvas.coord_is_in_canvas(head.coord);
+                let age = f.saturating_sub(drawn_at);
+                let t = (age as f64 / self.settle_frames as f64).min(1.0);
+                head.color = lerp_rgb([255, 255, 255], self.wrong_rgb, t);
+            }
         }
 
         // Update GUESS HUD.

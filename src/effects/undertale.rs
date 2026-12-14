@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use clap::Args;
 
 use crate::cli::parse_color;
+use crate::engine::animation::ExistingColorHandling;
 use crate::engine::canvas::Canvas;
 use crate::engine::character::CharId;
 use crate::engine::ctx::{EffectHooks, EngineCtx};
@@ -34,7 +35,7 @@ pub struct UndertaleConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CharState {
     pub coord: Coord,
-    pub fg: Color,
+    pub fg: Option<Color>, // None = restore final ColorPair (title_color or dynamic input fg/bg)
     pub visible: bool,
 }
 
@@ -135,7 +136,14 @@ fn build_letters(coords: &[Coord]) -> Vec<Vec<usize>> {
 
 /// Find the enclosed interior hole inside a letter component (e.g. the 3x2 hole
 /// inside the 'A' of OMARCHY) using exterior flood-fill on its padded bbox.
-fn find_enclosed_hole(coords: &[Coord], members: &[usize]) -> Vec<Coord> {
+/// Excludes all input coordinates (from every component) and returns empty if
+/// any separate input character sits inside the enclosed cavity so the heart
+/// never covers input text (such as text framed inside a box outline).
+fn find_enclosed_hole(
+    coords: &[Coord],
+    members: &[usize],
+    all_input_coords: &HashSet<Coord>,
+) -> Vec<Coord> {
     if members.is_empty() {
         return Vec::new();
     }
@@ -177,6 +185,11 @@ fn find_enclosed_hole(coords: &[Coord], members: &[usize]) -> Vec<Coord> {
         for c in min_c..=max_c {
             let coord = Coord::new(c, r);
             if !occupied.contains(&coord) && !exterior.contains(&coord) {
+                if all_input_coords.contains(&coord) {
+                    // Another input character sits inside this enclosed region (e.g. text inside a box);
+                    // do not treat this region as an empty letter cavity.
+                    return Vec::new();
+                }
                 hole.push(coord);
             }
         }
@@ -187,15 +200,19 @@ fn find_enclosed_hole(coords: &[Coord], members: &[usize]) -> Vec<Coord> {
 /// Build the crimson Determination SOUL heart cells nestled directly inside the
 /// enclosed hole of the 'A' (3x2 pixel-art heart `█▄█` / `▀█▀` when the hole is
 /// at least 3x2, or gracefully adapted for smaller cavities).
-fn build_heart_cells(coords: &[Coord], letters: &[Vec<usize>]) -> Vec<(Coord, &'static str)> {
+fn build_heart_cells(
+    coords: &[Coord],
+    letters: &[Vec<usize>],
+    all_input_coords: &HashSet<Coord>,
+) -> Vec<(Coord, &'static str)> {
     // Prefer letter index 2 (the 'A' in OMARCHY); if it has no enclosed hole, scan all letters.
     let mut best_hole: Vec<Coord> = Vec::new();
     if let Some(a_letter) = letters.get(2) {
-        best_hole = find_enclosed_hole(coords, a_letter);
+        best_hole = find_enclosed_hole(coords, a_letter, all_input_coords);
     }
     if best_hole.is_empty() {
         for letter in letters {
-            let h = find_enclosed_hole(coords, letter);
+            let h = find_enclosed_hole(coords, letter, all_input_coords);
             if !h.is_empty() {
                 best_hole = h;
                 break;
@@ -218,9 +235,6 @@ fn build_heart_cells(coords: &[Coord], letters: &[Vec<usize>]) -> Vec<(Coord, &'
 
     let mut out = Vec::new();
     if w >= 3 && h >= 2 {
-        // Classic 8-bit Undertale Determination SOUL heart in 3x2 cells (3x4 half-block pixels!):
-        //   top row:    █ ▄ █  ->  ■ . ■ / ■ ■ ■
-        //   bottom row: ▀ █ ▀  ->  ■ ■ ■ / . ■ .
         let top_r = (mid_r + 1).min(max_r);
         let bot_r = (top_r - 1).max(min_r);
         let pattern = [
@@ -232,13 +246,15 @@ fn build_heart_cells(coords: &[Coord], letters: &[Vec<usize>]) -> Vec<(Coord, &'
             (Coord::new(mid_c + 1, bot_r), "▀"),
         ];
         for (coord, sym) in pattern {
-            if hole_set.contains(&coord) {
+            if hole_set.contains(&coord) && !all_input_coords.contains(&coord) {
                 out.push((coord, sym));
             }
         }
     } else {
         for coord in best_hole.into_iter().take(HEART_POOL) {
-            out.push((coord, "♥"));
+            if !all_input_coords.contains(&coord) {
+                out.push((coord, "♥"));
+            }
         }
     }
     out
@@ -382,7 +398,6 @@ pub(crate) struct UndertalePlan {
     coords: Vec<Coord>,
     letters: Vec<CastLetter>,
     heart_cells: Vec<(Coord, &'static str)>,
-    title_color: Color,
     heart_color: Color,
     fade_start: usize,
     fade_end: usize,
@@ -412,8 +427,9 @@ impl UndertalePlan {
         };
         let unit = |secs: f64| -> usize { ((secs * fps).round() as usize).max(1) };
 
+        let all_input_coords: HashSet<Coord> = coords.iter().copied().collect();
         let raw_letters = build_letters(coords);
-        let heart_cells = build_heart_cells(coords, &raw_letters);
+        let heart_cells = build_heart_cells(coords, &raw_letters, &all_input_coords);
         let num_letters = raw_letters.len().max(1);
 
         // Timeline:
@@ -467,7 +483,7 @@ impl UndertalePlan {
             // (e.g. little eyes / smile accents positioned relative to home_cx, home_cy).
             let mut features = Vec::new();
             if (max_r - min_r) >= 5 && (max_c - min_c) >= 5 {
-                let hole = find_enclosed_hole(coords, &members);
+                let hole = find_enclosed_hole(coords, &members, &all_input_coords);
                 if !hole.is_empty() {
                     let h_mid_c = (hole.iter().map(|c| c.column).min().unwrap()
                         + hole.iter().map(|c| c.column).max().unwrap())
@@ -521,7 +537,7 @@ impl UndertalePlan {
 
         let init_state = CharState {
             coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
-            fg: config.title_color,
+            fg: None,
             visible: false,
         };
         let char_states = vec![init_state; n];
@@ -538,7 +554,6 @@ impl UndertalePlan {
             coords: coords.to_vec(),
             letters,
             heart_cells,
-            title_color: config.title_color,
             heart_color: config.heart_color,
             fade_start,
             fade_end,
@@ -621,7 +636,7 @@ impl UndertalePlan {
                     let faded = lerp_rgb_arr([0, 0, 0], base_rgb, fade);
                     self.char_states[idx] = CharState {
                         coord,
-                        fg: rgb_color(faded),
+                        fg: Some(rgb_color(faded)),
                         visible: true,
                     };
                 }
@@ -654,11 +669,13 @@ impl UndertalePlan {
                 st.visible = false;
             }
         } else {
-            // Phase 4: INSTANT ALL-WHITE TITLE DROP (ZERO FADE-IN!) + RED HEART IN THE HOLE OF 'A'!
+            // Phase 4: INSTANT TITLE DROP (ZERO FADE-IN!) + RED HEART IN THE HOLE OF 'A'!
+            // fg = None restores each character's final ColorPair (pure white in ignore mode,
+            // or the character's original input fg & bg colors in dynamic mode).
             for idx in 0..self.coords.len() {
                 self.char_states[idx] = CharState {
                     coord: self.coords[idx],
-                    fg: self.title_color,
+                    fg: None,
                     visible: true,
                 };
             }
@@ -716,7 +733,7 @@ impl UndertalePlan {
 
 pub struct Undertale {
     config: UndertaleConfig,
-    chars: Vec<CharId>,
+    chars: Vec<(CharId, ColorPair)>,
     overlay_ids: Vec<CharId>,
     plan: Option<UndertalePlan>,
 }
@@ -744,6 +761,7 @@ impl EffectHooks for Undertale {
 
 impl Effect for Undertale {
     fn build(&mut self, ctx: &mut EngineCtx) -> Result<(), EngineError> {
+        let dynamic = ctx.terminal.config.existing_color_handling == ExistingColorHandling::Dynamic;
         let characters = ctx.terminal.get_characters(
             &mut ctx.rng,
             CharacterFilter::default(),
@@ -754,10 +772,22 @@ impl Effect for Undertale {
         let mut coords = Vec::with_capacity(characters.len());
 
         for id in characters {
-            let input_coord = ctx.terminal.arena[id.0 as usize].input_coord;
+            let (input_fg, input_bg, input_coord) = {
+                let ch = &ctx.terminal.arena[id.0 as usize];
+                (
+                    ch.animation.input_fg_color,
+                    ch.animation.input_bg_color,
+                    ch.input_coord,
+                )
+            };
+            let final_colors = if dynamic {
+                ColorPair::new(input_fg, input_bg)
+            } else {
+                ColorPair::new(Some(self.config.title_color), None)
+            };
             ctx.terminal.arena[id.0 as usize].layer = 2;
             ctx.terminal.set_character_visibility(id, false);
-            self.chars.push(id);
+            self.chars.push((id, final_colors));
             coords.push(input_coord);
         }
 
@@ -782,18 +812,18 @@ impl Effect for Undertale {
         let uf = self.plan.as_mut()?.step(&canvas)?;
 
         for (idx, st) in uf.char_updates {
-            let id = self.chars[idx];
+            let (id, final_colors) = self.chars[idx];
             {
                 let ch = &mut ctx.terminal.arena[id.0 as usize];
                 ch.motion.current_coord = st.coord;
                 let sym = ch.input_symbol.clone();
                 let uses_pre = ch.uses_input_preexisting_colors;
-                ch.animation.set_appearance(
-                    &sym,
-                    uses_pre,
-                    Some(&sym),
-                    Some(ColorPair::new(Some(st.fg), None)),
-                );
+                let pair = match st.fg {
+                    Some(c) => ColorPair::new(Some(c), None),
+                    None => final_colors,
+                };
+                ch.animation
+                    .set_appearance(&sym, uses_pre, Some(&sym), Some(pair));
             }
             ctx.terminal.set_character_visibility(id, st.visible);
         }

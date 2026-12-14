@@ -5,19 +5,19 @@ use crate::utils::graphics::GradientDirection;
 
 pub fn parse_positive_float(s: &str) -> Result<f64, String> {
     let v: f64 = s.parse().map_err(|_| format!("invalid float value: '{s}'"))?;
-    if v > 0.0 {
+    if v.is_finite() && v > 0.0 {
         Ok(v)
     } else {
-        Err(format!("{v} is not a valid value. Argument must be a float > 0."))
+        Err(format!("{v} is not a valid value. Argument must be a finite float > 0."))
     }
 }
 
 pub fn parse_non_negative_float(s: &str) -> Result<f64, String> {
     let v: f64 = s.parse().map_err(|_| format!("invalid float value: '{s}'"))?;
-    if v >= 0.0 {
+    if v.is_finite() && v >= 0.0 {
         Ok(v)
     } else {
-        Err(format!("{v} is not a valid value. Argument must be a float >= 0."))
+        Err(format!("{v} is not a valid value. Argument must be a finite float >= 0."))
     }
 }
 

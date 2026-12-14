@@ -3,6 +3,7 @@
 use crate::effects::undertale::{
     OVERLAY_COUNT, UndertaleConfig, UndertalePlan, overlay_layer,
 };
+use crate::engine::animation::ExistingColorHandling;
 use crate::engine::error::EngineError;
 use crate::engine::terminal::{CharacterFilter, CharacterSort};
 use crate::fx::run::Effect;
@@ -12,7 +13,7 @@ use crate::utils::graphics::ColorPair;
 
 pub struct Undertale {
     config: UndertaleConfig,
-    chars: Vec<u32>,
+    chars: Vec<(u32, ColorPair)>,
     overlay_slots: Vec<u32>,
     plan: Option<UndertalePlan>,
 }
@@ -33,6 +34,7 @@ impl Hooks for Undertale {}
 impl Effect for Undertale {
     fn build(&mut self, e: &mut Engine) -> Result<(), EngineError> {
         let canvas = e.canvas.clone();
+        let dynamic = e.existing_color_handling() == ExistingColorHandling::Dynamic;
         let characters = e.get_characters(
             CharacterFilter::default(),
             CharacterSort::TopToBottomLeftToRight,
@@ -43,9 +45,14 @@ impl Effect for Undertale {
 
         for slot in characters {
             let input_coord = e.input_coord(slot);
+            let final_colors = if dynamic {
+                ColorPair::new(e.input_fg(slot), e.input_bg(slot))
+            } else {
+                ColorPair::new(Some(self.config.title_color), None)
+            };
             e.set_layer(slot, 2);
             e.set_visible(slot, false);
-            self.chars.push(slot);
+            self.chars.push((slot, final_colors));
             coords.push(input_coord);
         }
 
@@ -71,9 +78,13 @@ impl Effect for Undertale {
         };
 
         for (idx, st) in uf.char_updates {
-            let slot = self.chars[idx];
+            let (slot, final_colors) = self.chars[idx];
             e.set_coordinate(slot, st.coord);
-            e.set_appearance(slot, None, Some(ColorPair::new(Some(st.fg), None)));
+            let pair = match st.fg {
+                Some(c) => ColorPair::new(Some(c), None),
+                None => final_colors,
+            };
+            e.set_appearance(slot, None, Some(pair));
             e.set_visible(slot, st.visible);
         }
 

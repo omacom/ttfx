@@ -1,6 +1,7 @@
 //! mushroom on the fx engine (old engine: effects/mushroom.rs).
 
 use crate::effects::mushroom::{MushroomConfig, MushroomPlan};
+use crate::engine::animation::ExistingColorHandling;
 use crate::engine::error::EngineError;
 use crate::engine::terminal::{CharacterFilter, CharacterSort};
 use crate::fx::run::Effect;
@@ -10,7 +11,7 @@ use crate::utils::graphics::ColorPair;
 
 pub struct Mushroom {
     config: MushroomConfig,
-    chars: Vec<u32>,
+    chars: Vec<(u32, ColorPair)>,
     decor_slots: Vec<u32>,
     plan: Option<MushroomPlan>,
 }
@@ -31,6 +32,7 @@ impl Hooks for Mushroom {}
 impl Effect for Mushroom {
     fn build(&mut self, e: &mut Engine) -> Result<(), EngineError> {
         let canvas = e.canvas.clone();
+        let dynamic = e.existing_color_handling() == ExistingColorHandling::Dynamic;
         let characters = e.get_characters(
             CharacterFilter::default(),
             CharacterSort::TopToBottomLeftToRight,
@@ -40,14 +42,22 @@ impl Effect for Mushroom {
         let mut coords = Vec::with_capacity(characters.len());
         for slot in characters {
             let coord = e.input_coord(slot);
+            let saved = ColorPair::new(e.input_fg(slot), e.input_bg(slot));
             e.set_layer(slot, 2);
             e.set_visible(slot, true);
-            self.chars.push(slot);
+            self.chars.push((slot, saved));
             coords.push(coord);
         }
 
         let frame_rate = e.config.frame_rate;
-        let plan = MushroomPlan::build(&self.config, &canvas, &coords, frame_rate, &mut e.rng);
+        let plan = MushroomPlan::build(
+            &self.config,
+            &canvas,
+            &coords,
+            dynamic,
+            frame_rate,
+            &mut e.rng,
+        );
 
         self.decor_slots.clear();
         let offscreen = Coord::new(canvas.left - 10, canvas.bottom - 10);
@@ -69,10 +79,14 @@ impl Effect for Mushroom {
         };
 
         for upd in mf.letter_updates {
-            let slot = self.chars[upd.idx];
+            let (slot, saved_colors) = self.chars[upd.idx];
             e.set_coordinate(slot, upd.coord);
             let sym = upd.sym_override.map(|s| e.sym(s));
-            e.set_appearance(slot, sym, Some(ColorPair::new(Some(upd.fg), upd.bg)));
+            let pair = match upd.fg {
+                Some(fg) => ColorPair::new(Some(fg), upd.bg),
+                None => saved_colors,
+            };
+            e.set_appearance(slot, sym, Some(pair));
             e.set_visible(slot, upd.visible);
         }
 

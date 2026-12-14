@@ -438,14 +438,14 @@ impl TypewriterPlan {
         }
 
         // Render blinking vertical block cursor until `cursor_hide_frame`.
-        if f < self.cursor_hide_frame && !self.units.is_empty() {
+        // Skip when the cursor advances past `canvas.right` so tight canvases never cover the last letter.
+        if f < self.cursor_hide_frame && !self.units.is_empty() && cursor_col <= canvas.right {
             let blink_on = recently_typed || ((f / self.blink_period) % 2 == 0);
             if blink_on {
                 let mut cur_idx = 0usize;
-                let clamped_col = cursor_col.min(canvas.right);
                 for row in cursor_min_row..=cursor_max_row {
                     for dx in 0..self.cursor_width {
-                        let coord = Coord::new(clamped_col + dx, row);
+                        let coord = Coord::new(cursor_col + dx, row);
                         if cur_idx < CURSOR_POOL && canvas.coord_is_in_canvas(coord) {
                             self.overlay[cur_idx] = OverlayCell {
                                 coord,

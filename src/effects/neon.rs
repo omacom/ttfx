@@ -20,6 +20,20 @@ use crate::utils::geometry::Coord;
 use crate::utils::graphics::{Color, ColorPair, Gradient, GradientDirection};
 use crate::utils::rng::Rng;
 
+const MAX_NEON_DURATION_SECS: f64 = 3600.0;
+const MAX_NEON_FRAMES: usize = 360_000;
+
+fn parse_neon_duration(s: &str) -> Result<f64, String> {
+    let v = parse_positive_float(s)?;
+    if v <= MAX_NEON_DURATION_SECS {
+        Ok(v)
+    } else {
+        Err(format!(
+            "{v} is not a valid duration. Must be a finite float in (0, {MAX_NEON_DURATION_SECS}]."
+        ))
+    }
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct NeonConfig {
     /// Unlit dark glass color shown when a neon tube flickers off.
@@ -31,7 +45,7 @@ pub struct NeonConfig {
     pub flicker_intensity: f64,
 
     /// Total duration of the neon sign cycle in seconds.
-    #[arg(long = "duration", default_value_t = 7.5, value_parser = parse_positive_float)]
+    #[arg(long = "duration", default_value_t = 7.5, value_parser = parse_neon_duration)]
     pub duration: f64,
 
     /// Space separated, unquoted, list of neon tube colors across the sign.
@@ -222,7 +236,12 @@ impl NeonPlan {
         } else {
             60.0
         };
-        let total_frames = ((config.duration * fps).round() as usize).max(24);
+        let raw_duration = if config.duration.is_finite() && config.duration > 0.0 {
+            config.duration.min(MAX_NEON_DURATION_SECS)
+        } else {
+            7.5
+        };
+        let total_frames = ((raw_duration * fps).round() as usize).clamp(24, MAX_NEON_FRAMES);
         let startup_span = ((1.45 * fps).round() as usize)
             .min(total_frames / 3)
             .max(4);
