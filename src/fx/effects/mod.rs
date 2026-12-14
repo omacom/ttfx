@@ -28,9 +28,11 @@ pub mod orbittingvolley;
 pub mod overflow;
 pub mod pour;
 pub mod print;
+pub mod prophecy;
 pub mod rain;
 pub mod randomsequence;
 pub mod rings;
+pub mod robot;
 pub mod scattered;
 pub mod shatter;
 pub mod slice;
@@ -68,7 +70,11 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Expand(config) => Some(Box::new(expand::Expand::new(config.clone()))),
         EffectCommand::Print(config) => Some(Box::new(print::Print::new(config.clone()))),
+        EffectCommand::Prophecy(config) => {
+            Some(Box::new(prophecy::Prophecy::new(config.clone())))
+        }
         EffectCommand::Rings(config) => Some(Box::new(rings::Rings::new(config.clone()))),
+        EffectCommand::Robot(config) => Some(Box::new(robot::Robot::new(config.clone()))),
         EffectCommand::Synthgrid(config) => {
             Some(Box::new(synthgrid::SynthGrid::new(config.clone())))
         }

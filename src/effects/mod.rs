@@ -29,9 +29,11 @@ pub mod orbittingvolley;
 pub mod overflow;
 pub mod pour;
 pub mod print_effect;
+pub mod prophecy;
 pub mod rain;
 pub mod random_sequence;
 pub mod rings;
+pub mod robot;
 pub mod scattered;
 pub mod shatter;
 pub mod slice;
@@ -112,12 +114,16 @@ pub enum EffectCommand {
     Pour(pour::PourConfig),
     /// Lines are printed one at a time following a print head. Print head performs line feed, carriage return.
     Print(print_effect::PrintConfig),
+    /// Animated Deltarune-style stained-glass prophecy panel that slows, stops, cracks into pale blue, and shatters.
+    Prophecy(prophecy::ProphecyConfig),
     /// Rain characters from the top of the canvas.
     Rain(rain::RainConfig),
     /// Prints the input data in a random sequence.
     Randomsequence(random_sequence::RandomSequenceConfig),
     /// Characters are dispersed and form into spinning rings.
     Rings(rings::RingsConfig),
+    /// An articulated robotic gantry arm welds and fabricates each letter with sparks, telemetry HUD, and laser scan.
+    Robot(robot::RobotConfig),
     /// Text is scattered across the canvas and moves into position.
     Scattered(scattered::ScatteredConfig),
     /// Fracture lines crack across the text before it shatters into bouncing shards and rebuilds itself.
@@ -188,9 +194,11 @@ impl EffectCommand {
             EffectCommand::Overflow(config) => Box::new(overflow::Overflow::new(config.clone())),
             EffectCommand::Pour(config) => Box::new(pour::Pour::new(config.clone())),
             EffectCommand::Print(config) => Box::new(print_effect::Print::new(config.clone())),
+            EffectCommand::Prophecy(config) => Box::new(prophecy::Prophecy::new(config.clone())),
             EffectCommand::Rain(config) => Box::new(rain::Rain::new(config.clone())),
             EffectCommand::Randomsequence(config) => Box::new(random_sequence::RandomSequence::new(config.clone())),
             EffectCommand::Rings(config) => Box::new(rings::Rings::new(config.clone())),
+            EffectCommand::Robot(config) => Box::new(robot::Robot::new(config.clone())),
             EffectCommand::Scattered(config) => Box::new(scattered::Scattered::new(config.clone())),
             EffectCommand::Shatter(config) => Box::new(shatter::Shatter::new(config.clone())),
             EffectCommand::Slice(config) => Box::new(slice::Slice::new(config.clone())),
@@ -242,9 +250,11 @@ impl EffectCommand {
             EffectCommand::Overflow(_) => "overflow",
             EffectCommand::Pour(_) => "pour",
             EffectCommand::Print(_) => "print",
+            EffectCommand::Prophecy(_) => "prophecy",
             EffectCommand::Rain(_) => "rain",
             EffectCommand::Randomsequence(_) => "randomsequence",
             EffectCommand::Rings(_) => "rings",
+            EffectCommand::Robot(_) => "robot",
             EffectCommand::Scattered(_) => "scattered",
             EffectCommand::Shatter(_) => "shatter",
             EffectCommand::Slice(_) => "slice",

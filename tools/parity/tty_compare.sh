@@ -34,7 +34,7 @@ run_case() {
 }
 
 # effect subcommands present in both implementations (skip ttfx-only effects)
-mapfile -t effects < <($RUST --help 2>/dev/null | sed -n '/Commands:/,/Options:/p' | awk '/^  [a-z]/ {print $1}' | grep -Ev '^(help|blaze|candle|circles|darkfountain|hangman|mushroom|neon|shatter|soda|sort|temmie|typewriter)$')
+mapfile -t effects < <($RUST --help 2>/dev/null | sed -n '/Commands:/,/Options:/p' | awk '/^  [a-z]/ {print $1}' | grep -Ev '^(help|blaze|candle|circles|darkfountain|hangman|mushroom|neon|prophecy|robot|shatter|soda|sort|temmie|typewriter)$')
 for effect in "${effects[@]}"; do
   run_case "tty-$effect" basic.txt "$effect"
 done
