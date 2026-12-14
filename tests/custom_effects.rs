@@ -102,6 +102,7 @@ fn new_effects_match_between_reference_and_fx_engines() {
         "soda",
         "temmie",
         "typewriter",
+        "undertale",
     ] {
         let ref_out = run_parity_dump(effect, "0", SAMPLE_LOGO, "77");
         let fx_out = run_parity_dump(effect, "force", SAMPLE_LOGO, "77");
@@ -124,12 +125,21 @@ fn new_effects_match_between_reference_and_fx_engines() {
         assert_ne!(mid, last, "effect '{effect}' froze too early");
 
         let last_plain = strip_ansi(last);
-        for logo_line in SAMPLE_LOGO.lines() {
-            let trimmed = logo_line.trim();
-            assert!(
-                last_plain.contains(trimmed),
-                "effect '{effect}' final frame missing logo line {trimmed:?}"
-            );
+        if effect == "undertale" {
+            // Undertale intentionally places the red SOUL heart inside the 3x2 hole of 'A'
+            // while keeping all other lines intact and snapping on in pure white (#ffffff).
+            assert!(last.contains("38;2;255;255;255m"), "undertale final frame missing pure white");
+            assert!(last.contains("38;2;255;0;0m"), "undertale final frame missing red heart");
+            assert!(last_plain.contains("████▄████"), "undertale final frame missing heart top in A hole");
+            assert!(last_plain.contains("███▀█▀███"), "undertale final frame missing heart bottom in A hole");
+        } else {
+            for logo_line in SAMPLE_LOGO.lines() {
+                let trimmed = logo_line.trim();
+                assert!(
+                    last_plain.contains(trimmed),
+                    "effect '{effect}' final frame missing logo line {trimmed:?}"
+                );
+            }
         }
     }
 }
@@ -215,6 +225,7 @@ fn new_effects_handle_small_inputs() {
         "soda",
         "temmie",
         "typewriter",
+        "undertale",
     ] {
         for input in ["X", "OMARCHY"] {
             let ref_out = run_parity_dump(effect, "0", input, "5");

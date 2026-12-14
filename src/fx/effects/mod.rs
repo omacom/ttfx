@@ -48,6 +48,7 @@ pub mod synthgrid;
 pub mod temmie;
 pub mod thunderstorm;
 pub mod typewriter;
+pub mod undertale;
 pub mod unstable;
 pub mod vhstape;
 pub mod waves;
@@ -119,6 +120,9 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         }
         EffectCommand::Typewriter(config) => {
             Some(Box::new(typewriter::Typewriter::new(config.clone())))
+        }
+        EffectCommand::Undertale(config) => {
+            Some(Box::new(undertale::Undertale::new(config.clone())))
         }
         EffectCommand::Wipe(config) => Some(Box::new(wipe::Wipe::new(config.clone()))),
         EffectCommand::Highlight(config) => {

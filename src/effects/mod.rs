@@ -49,6 +49,7 @@ pub mod synthgrid;
 pub mod temmie;
 pub mod thunderstorm;
 pub mod typewriter;
+pub mod undertale;
 pub mod unstable;
 pub mod vhstape;
 pub mod waves;
@@ -154,6 +155,8 @@ pub enum EffectCommand {
     Thunderstorm(thunderstorm::ThunderstormConfig),
     /// Types out the text letter-by-letter with a blinking terminal cursor and phosphor keystroke flash.
     Typewriter(typewriter::TypewriterConfig),
+    /// Undertale characters form the shape of the letters, fade out, then the wordmark snaps on in pure white with a red SOUL heart inside the 'A'.
+    Undertale(undertale::UndertaleConfig),
     /// Spawn characters jumbled, explode them to the edge of the canvas, then reassemble them in the correct layout.
     Unstable(unstable::UnstableConfig),
     /// Lines of characters glitch left and right and lose detail like an old VHS tape.
@@ -214,6 +217,7 @@ impl EffectCommand {
             EffectCommand::Temmie(config) => Box::new(temmie::Temmie::new(config.clone())),
             EffectCommand::Thunderstorm(config) => Box::new(thunderstorm::Thunderstorm::new(config.clone())),
             EffectCommand::Typewriter(config) => Box::new(typewriter::Typewriter::new(config.clone())),
+            EffectCommand::Undertale(config) => Box::new(undertale::Undertale::new(config.clone())),
             EffectCommand::Unstable(config) => Box::new(unstable::Unstable::new(config.clone())),
             EffectCommand::Vhstape(config) => Box::new(vhstape::VhsTape::new(config.clone())),
             EffectCommand::Waves(config) => Box::new(waves::Waves::new(config.clone())),
@@ -270,6 +274,7 @@ impl EffectCommand {
             EffectCommand::Temmie(_) => "temmie",
             EffectCommand::Thunderstorm(_) => "thunderstorm",
             EffectCommand::Typewriter(_) => "typewriter",
+            EffectCommand::Undertale(_) => "undertale",
             EffectCommand::Unstable(_) => "unstable",
             EffectCommand::Vhstape(_) => "vhstape",
             EffectCommand::Waves(_) => "waves",

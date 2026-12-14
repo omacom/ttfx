@@ -1,9 +1,8 @@
-//! Prophecy effect: the letters themselves are the Deltarune prophecy — deep,
-//! dark, jewel-toned shades of midnight indigo, royal violet, sapphire, and
-//! azure flowing across the wordmark with drifting arcane motes. The animation
-//! smoothly slows to a complete halt, cracks all over as the letters turn very
-//! light icy blue, and shatters gracefully into sparkling pale-blue crystal
-//! shards.
+//! Prophecy effect: the letters themselves are the Deltarune prophecy — rich
+//! dark blue and bright light blue currents flowing across the wordmark with
+//! drifting azure motes. The animation smoothly slows to a complete halt,
+//! cracks all over as the letters turn very light icy blue, and shatters
+//! gracefully into sparkling pale-blue crystal shards.
 
 use std::collections::HashMap;
 
@@ -29,7 +28,7 @@ pub struct ProphecyConfig {
     #[arg(
         long = "final-gradient-stops",
         num_args = 1..,
-        default_values = ["#312e81", "#5b21b6", "#2563eb", "#7dd3fc"],
+        default_values = ["#102a72", "#1d4ed8", "#38bdf8", "#bae6fd"],
         value_parser = parse_color
     )]
     pub final_gradient_stops: Vec<Color>,
@@ -42,16 +41,16 @@ pub struct ProphecyConfig {
     #[arg(long = "final-gradient-direction", default_value = "diagonal", value_parser = parse_gradient_direction)]
     pub final_gradient_direction: GradientDirection,
 
-    /// Deep royal-purple prophecy tone.
-    #[arg(long = "prophecy-purple", default_value = "#4c1d95", value_parser = parse_color)]
-    pub prophecy_purple: Color,
+    /// Deep dark-blue prophecy tone.
+    #[arg(long = "dark-blue", default_value = "#123285", value_parser = parse_color)]
+    pub dark_blue: Color,
 
-    /// Deep sapphire-blue prophecy tone.
-    #[arg(long = "prophecy-blue", default_value = "#1d4ed8", value_parser = parse_color)]
-    pub prophecy_blue: Color,
+    /// Bright light-blue prophecy tone.
+    #[arg(long = "light-blue", default_value = "#56ccf2", value_parser = parse_color)]
+    pub light_blue: Color,
 
     /// Luminous very-light icy blue the letters turn as they crack and shatter.
-    #[arg(long = "pale-blue", default_value = "#dcf4ff", value_parser = parse_color)]
+    #[arg(long = "pale-blue", default_value = "#e0f7ff", value_parser = parse_color)]
     pub pale_blue: Color,
 }
 
@@ -84,9 +83,9 @@ pub(crate) fn overlay_layer(i: usize) -> i64 {
 }
 
 pub(crate) fn initial_text_color(config: &ProphecyConfig) -> Color {
-    let p = color_rgb(&config.prophecy_purple);
-    let b = color_rgb(&config.prophecy_blue);
-    rgb_color(lerp_rgb_arr(p, b, 0.5))
+    let d = color_rgb(&config.dark_blue);
+    let l = color_rgb(&config.light_blue);
+    rgb_color(lerp_rgb_arr(d, l, 0.5))
 }
 
 fn color_rgb(color: &Color) -> [u8; 3] {
@@ -169,13 +168,12 @@ pub(crate) struct ProphecyPlan {
     text_shards: Vec<TextShard>,
     motes: Vec<ProphecyMote>,
     splinters: Vec<CrystalSplinter>,
-    // Deep, dark, jewel-toned purple & blue prophecy palette
-    deep_midnight: [u8; 3],
-    deep_indigo: [u8; 3],
-    prophecy_purple: [u8; 3],
-    bright_violet: [u8; 3],
-    prophecy_blue: [u8; 3],
-    cerulean_crest: [u8; 3],
+    // Pure dark-blue and bright light-blue prophecy palette
+    deep_navy: [u8; 3],
+    dark_blue: [u8; 3],
+    royal_blue: [u8; 3],
+    light_blue: [u8; 3],
+    bright_sky: [u8; 3],
     pale_blue: [u8; 3],
     crack_white: [u8; 3],
     anim_phase: Vec<f64>,
@@ -406,15 +404,14 @@ impl ProphecyPlan {
             }
         }
 
-        // Deep, dark, jewel-toned purple & blue prophecy palette!
-        let prophecy_purple = color_rgb(&config.prophecy_purple); // #4c1d95
-        let prophecy_blue = color_rgb(&config.prophecy_blue); // #1d4ed8
-        let deep_midnight = [22u8, 17, 66]; // abyssal midnight indigo
-        let deep_indigo = [45u8, 34, 122]; // rich twilight indigo
-        let bright_violet = lerp_rgb_arr(prophecy_purple, [147, 88, 255], 0.55); // luminous royal violet
-        let cerulean_crest = lerp_rgb_arr(prophecy_blue, [96, 196, 255], 0.58); // glowing sapphire-cerulean crest
-        let pale_blue = color_rgb(&config.pale_blue); // #dcf4ff very light icy blue
-        let crack_white = [245u8, 252, 255];
+        // Pure dark-blue and bright light-blue prophecy palette!
+        let dark_blue = color_rgb(&config.dark_blue); // #123285 deep dark blue
+        let light_blue = color_rgb(&config.light_blue); // #56ccf2 bright light blue
+        let deep_navy = lerp_rgb_arr(dark_blue, [6, 18, 56], 0.55); // rich abyssal dark blue
+        let royal_blue = lerp_rgb_arr(dark_blue, [37, 118, 245], 0.58); // vibrant cobalt blue
+        let bright_sky = lerp_rgb_arr(light_blue, [186, 238, 255], 0.55); // luminous sky highlight
+        let pale_blue = color_rgb(&config.pale_blue); // #e0f7ff very light icy blue
+        let crack_white = [248u8, 253, 255];
 
         let final_rgb = final_colors
             .iter()
@@ -422,7 +419,7 @@ impl ProphecyPlan {
                 cp.fg_color
                     .as_ref()
                     .map(color_rgb)
-                    .unwrap_or([91, 33, 182])
+                    .unwrap_or([56, 189, 248])
             })
             .collect();
 
@@ -440,7 +437,7 @@ impl ProphecyPlan {
         let blank_overlay = ProphecyOverlayCell {
             coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
             sym: " ",
-            fg: config.prophecy_blue,
+            fg: config.light_blue,
             visible: false,
         };
 
@@ -451,12 +448,11 @@ impl ProphecyPlan {
             text_shards,
             motes,
             splinters,
-            deep_midnight,
-            deep_indigo,
-            prophecy_purple,
-            bright_violet,
-            prophecy_blue,
-            cerulean_crest,
+            deep_navy,
+            dark_blue,
+            royal_blue,
+            light_blue,
+            bright_sky,
             pale_blue,
             crack_white,
             anim_phase,
@@ -475,37 +471,26 @@ impl ProphecyPlan {
         }
     }
 
-    /// Sample the rich dark-and-deep purple/blue prophecy stained-glass field at `(col, row, phase)`.
+    /// Sample the pure dark-blue & bright light-blue prophecy field at `(col, row, phase)`.
     fn sample_prophecy_rgb(&self, col: i64, row: i64, phase: f64) -> [u8; 3] {
         let x = col as f64;
         let y = row as f64;
-        // Flowing multi-layered stained-glass aurora currents across the letters!
+        // Flowing multi-layered azure stained-glass currents across the letters!
         let flow_a = (x * 0.14 - y * 0.34 + phase * 3.2).sin();
         let flow_b = (x * 0.08 + y * 0.46 - phase * 2.1 + flow_a * 0.85).cos();
         let flow_c = (x * 0.21 + y * 0.18 + phase * 1.65).sin();
 
-        // Hue blend between deep royal purple (0.0) and rich sapphire blue (1.0)
-        let hue_mix = (0.5 + 0.5 * (0.62 * flow_b + 0.38 * flow_c)).clamp(0.0, 1.0);
-        // Luminance depth: rich dark valleys -> vibrant jewel midtones -> glowing arcane crests!
-        let depth = (0.5 + 0.5 * (0.55 * flow_a + 0.45 * flow_b)).clamp(0.0, 1.0);
+        let level = (0.5 + 0.5 * (0.48 * flow_a + 0.34 * flow_b + 0.18 * flow_c)).clamp(0.0, 1.0);
 
-        let purple_tone = if depth < 0.42 {
-            lerp_rgb_arr(self.deep_midnight, self.prophecy_purple, depth / 0.42)
-        } else if depth < 0.80 {
-            lerp_rgb_arr(self.prophecy_purple, self.bright_violet, (depth - 0.42) / 0.38)
+        if level < 0.22 {
+            lerp_rgb_arr(self.deep_navy, self.dark_blue, level / 0.22)
+        } else if level < 0.48 {
+            lerp_rgb_arr(self.dark_blue, self.royal_blue, (level - 0.22) / 0.26)
+        } else if level < 0.78 {
+            lerp_rgb_arr(self.royal_blue, self.light_blue, (level - 0.48) / 0.30)
         } else {
-            lerp_rgb_arr(self.bright_violet, [196, 165, 255], (depth - 0.80) / 0.20)
-        };
-
-        let blue_tone = if depth < 0.42 {
-            lerp_rgb_arr(self.deep_midnight, self.deep_indigo, depth / 0.42)
-        } else if depth < 0.78 {
-            lerp_rgb_arr(self.deep_indigo, self.prophecy_blue, (depth - 0.42) / 0.36)
-        } else {
-            lerp_rgb_arr(self.prophecy_blue, self.cerulean_crest, (depth - 0.78) / 0.22)
-        };
-
-        lerp_rgb_arr(purple_tone, blue_tone, hue_mix)
+            lerp_rgb_arr(self.light_blue, self.bright_sky, (level - 0.78) / 0.22)
+        }
     }
 
     pub fn step(&mut self, canvas: &Canvas) -> Option<ProphecyFrame> {
@@ -582,9 +567,9 @@ impl ProphecyPlan {
                 }
                 let pulse = 0.5 + 0.5 * (phase * 4.8 + m.phase).sin();
                 let jewel = if m.is_purple {
-                    self.bright_violet
+                    self.royal_blue
                 } else {
-                    self.cerulean_crest
+                    self.bright_sky
                 };
                 let shifted = lerp_rgb_arr(jewel, self.pale_blue, crack_t);
                 let col = lerp_rgb_arr(shifted, self.crack_white, pulse * 0.45);
