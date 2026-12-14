@@ -95,6 +95,7 @@ fn new_effects_match_between_reference_and_fx_engines() {
         "circles",
         "darkfountain",
         "duel",
+        "glitch",
         "golden",
         "hangman",
         "mario1-1",
@@ -228,6 +229,7 @@ fn new_effects_handle_small_inputs() {
         "circles",
         "darkfountain",
         "duel",
+        "glitch",
         "golden",
         "hangman",
         "mario1-1",
@@ -354,6 +356,7 @@ fn mushroom_and_undertale_preserve_dynamic_input_colors() {
     for effect in [
         "bulge",
         "duel",
+        "glitch",
         "golden",
         "mario1-1",
         "mario1-2",

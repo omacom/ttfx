@@ -20,6 +20,7 @@ pub mod duel;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
+pub mod glitch;
 pub mod golden;
 pub mod hangman;
 pub mod highlight;
@@ -104,6 +105,8 @@ pub enum EffectCommand {
     Expand(expand::ExpandConfig),
     /// Characters launch and explode like fireworks and fall into place.
     Fireworks(fireworks::FireworksConfig),
+    /// Heavily glitches the logo, then flashes through 6 seconds of random ~0.1s alternate versions and animations.
+    Glitch(glitch::GlitchConfig),
     /// Forges the logo in animated 24K solid gold with sweeping specular sheen and twinkling star glints.
     Golden(golden::GoldenConfig),
     /// Plays a game of Hangman with 0-6 random mistakes and a 7-part figure to reveal the text.
@@ -219,6 +222,7 @@ impl EffectCommand {
             EffectCommand::Errorcorrect(config) => Box::new(errorcorrect::ErrorCorrect::new(config.clone())),
             EffectCommand::Expand(config) => Box::new(expand::Expand::new(config.clone())),
             EffectCommand::Fireworks(config) => Box::new(fireworks::Fireworks::new(config.clone())),
+            EffectCommand::Glitch(config) => Box::new(glitch::Glitch::new(config.clone())),
             EffectCommand::Golden(config) => Box::new(golden::Golden::new(config.clone())),
             EffectCommand::Hangman(config) => Box::new(hangman::Hangman::new(config.clone())),
             EffectCommand::Highlight(config) => Box::new(highlight::Highlight::new(config.clone())),
@@ -286,6 +290,7 @@ impl EffectCommand {
             EffectCommand::Errorcorrect(_) => "errorcorrect",
             EffectCommand::Expand(_) => "expand",
             EffectCommand::Fireworks(_) => "fireworks",
+            EffectCommand::Glitch(_) => "glitch",
             EffectCommand::Golden(_) => "golden",
             EffectCommand::Hangman(_) => "hangman",
             EffectCommand::Highlight(_) => "highlight",

@@ -19,6 +19,7 @@ pub mod duel;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
+pub mod glitch;
 pub mod golden;
 pub mod hangman;
 pub mod highlight;
@@ -108,6 +109,7 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         EffectCommand::Fireworks(config) => {
             Some(Box::new(fireworks::Fireworks::new(config.clone())))
         }
+        EffectCommand::Glitch(config) => Some(Box::new(glitch::Glitch::new(config.clone()))),
         EffectCommand::Golden(config) => Some(Box::new(golden::Golden::new(config.clone()))),
         EffectCommand::Hangman(config) => Some(Box::new(hangman::Hangman::new(config.clone()))),
         EffectCommand::Laseretch(config) => {
