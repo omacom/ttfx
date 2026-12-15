@@ -1,10 +1,13 @@
 //! Effects on the fx engine. `build` offers an effect command to it;
 //! commands it declines (see `durations_fit`) run on the old engine.
 
+pub mod anvil;
+pub mod aquarium;
 pub mod beams;
 pub mod binarypath;
 pub mod blackhole;
 pub mod blaze;
+pub mod boot;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod bulge;
@@ -12,10 +15,14 @@ pub mod burn;
 pub mod candle;
 pub mod circles;
 pub mod colorshift;
+pub mod constellation;
 pub mod crumble;
 pub mod darkfountain;
 pub mod decrypt;
+pub mod domino;
 pub mod duel;
+pub mod dvd;
+pub mod eclipse;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
@@ -24,12 +31,15 @@ pub mod golden;
 pub mod hangman;
 pub mod highlight;
 pub mod laseretch;
+pub mod magnet;
 pub mod mario;
 pub mod matrix;
 pub mod middleout;
 pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
+pub mod origami;
+pub mod oscilloscope;
 pub mod overflow;
 pub mod piano;
 pub mod pixelate;
@@ -53,11 +63,15 @@ pub mod swarm;
 pub mod sweep;
 pub mod synthgrid;
 pub mod temmie;
+pub mod tetris;
 pub mod thunderstorm;
+pub mod tornado;
+pub mod train;
 pub mod typewriter;
 pub mod undertale;
 pub mod unstable;
 pub mod vhstape;
+pub mod vinyl;
 pub mod water;
 pub mod waves;
 pub mod wipe;
@@ -73,8 +87,22 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
         return None;
     }
     match command {
+        EffectCommand::Anvil(config) => Some(Box::new(anvil::Anvil::new(config.clone()))),
+        EffectCommand::Aquarium(config) => Some(Box::new(aquarium::Aquarium::new(config.clone()))),
+        EffectCommand::Boot(config) => Some(Box::new(boot::Boot::new(config.clone()))),
+        EffectCommand::Constellation(config) => Some(Box::new(constellation::Constellation::new(config.clone()))),
         EffectCommand::Decrypt(config) => Some(Box::new(decrypt::Decrypt::new(config.clone()))),
+        EffectCommand::Domino(config) => Some(Box::new(domino::Domino::new(config.clone()))),
         EffectCommand::Duel(config) => Some(Box::new(duel::Duel::new(config.clone()))),
+        EffectCommand::Dvd(config) => Some(Box::new(dvd::Dvd::new(config.clone()))),
+        EffectCommand::Eclipse(config) => Some(Box::new(eclipse::Eclipse::new(config.clone()))),
+        EffectCommand::Magnet(config) => Some(Box::new(magnet::Magnet::new(config.clone()))),
+        EffectCommand::Origami(config) => Some(Box::new(origami::Origami::new(config.clone()))),
+        EffectCommand::Oscilloscope(config) => Some(Box::new(oscilloscope::Oscilloscope::new(config.clone()))),
+        EffectCommand::Tetris(config) => Some(Box::new(tetris::Tetris::new(config.clone()))),
+        EffectCommand::Tornado(config) => Some(Box::new(tornado::Tornado::new(config.clone()))),
+        EffectCommand::Train(config) => Some(Box::new(train::Train::new(config.clone()))),
+        EffectCommand::Vinyl(config) => Some(Box::new(vinyl::Vinyl::new(config.clone()))),
         EffectCommand::Colorshift(config) => {
             Some(Box::new(colorshift::ColorShift::new(config.clone())))
         }

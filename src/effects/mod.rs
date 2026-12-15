@@ -2,10 +2,13 @@
 //! GENERATED structure — keep alphabetical by variant when adding effects.
 
 pub mod common;
+pub mod anvil;
+pub mod aquarium;
 pub mod beams;
 pub mod binarypath;
 pub mod blackhole;
 pub mod blaze;
+pub mod boot;
 pub mod bouncyballs;
 pub mod bubbles;
 pub mod bulge;
@@ -13,10 +16,14 @@ pub mod burn;
 pub mod candle;
 pub mod circles;
 pub mod colorshift;
+pub mod constellation;
 pub mod crumble;
 pub mod darkfountain;
 pub mod decrypt;
+pub mod domino;
 pub mod duel;
+pub mod dvd;
+pub mod eclipse;
 pub mod errorcorrect;
 pub mod expand;
 pub mod fireworks;
@@ -25,12 +32,15 @@ pub mod golden;
 pub mod hangman;
 pub mod highlight;
 pub mod laseretch;
+pub mod magnet;
 pub mod mario;
 pub mod matrix;
 pub mod middleout;
 pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
+pub mod origami;
+pub mod oscilloscope;
 pub mod overflow;
 pub mod piano;
 pub mod pixelate;
@@ -54,11 +64,15 @@ pub mod swarm;
 pub mod sweep;
 pub mod synthgrid;
 pub mod temmie;
+pub mod tetris;
 pub mod thunderstorm;
+pub mod tornado;
+pub mod train;
 pub mod typewriter;
 pub mod undertale;
 pub mod unstable;
 pub mod vhstape;
+pub mod vinyl;
 pub mod water;
 pub mod waves;
 pub mod wipe;
@@ -69,6 +83,10 @@ use crate::engine::effect::Effect;
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum EffectCommand {
+    /// A giant blacksmith anvil drops onto a glowing iron bar with forging sparks to stamp out the logo.
+    Anvil(anvil::AnvilConfig),
+    /// Colorful pixel fish, bubbles, and swaying seaweed drift in a tank while a school forms the logo.
+    Aquarium(aquarium::AquariumConfig),
     /// Create beams which travel over the canvas illuminating the characters behind them.
     Beams(beams::BeamsConfig),
     /// Binary representations of each character move towards the home coordinate of the character.
@@ -77,6 +95,8 @@ pub enum EffectCommand {
     Blackhole(blackhole::BlackholeConfig),
     /// The text catches fire with roaring flames, then stops burning and cools cleanly back down.
     Blaze(blaze::BlazeConfig),
+    /// Fake retro BIOS and Linux kernel boot scrolling fast, stalling at 99% before bursting into the logo.
+    Boot(boot::BootConfig),
     /// Characters are bouncy balls falling from the top of the canvas.
     Bouncyballs(bouncyballs::BouncyBallsConfig),
     /// Characters are formed into bubbles that float down and pop.
@@ -91,14 +111,22 @@ pub enum EffectCommand {
     Circles(circles::CirclesConfig),
     /// Display a gradient that shifts colors across the terminal.
     Colorshift(colorshift::ColorShiftConfig),
+    /// Twinkling stars and constellation lines trace the logo before a shooting star illuminates it.
+    Constellation(constellation::ConstellationConfig),
     /// Characters lose color and crumble into dust, vacuumed up, and reformed.
     Crumble(crumble::CrumbleConfig),
     /// The Roaring Knight opens swirling Dark Fountains that condense into shadowy dark letters.
     Darkfountain(darkfountain::DarkFountainConfig),
     /// Display a movie style decryption effect.
     Decrypt(decrypt::DecryptConfig),
+    /// Standing domino tiles cascade across the screen, flipping each letter upright like stadium cards.
+    Domino(domino::DominoConfig),
     /// Two stickmen duel with swords for ~6 seconds before slamming hard and exploding into the logo.
     Duel(duel::DuelConfig),
+    /// Bouncing retro DVD logo changes color on every wall bounce before hitting the exact corner and exploding into the logo.
+    Dvd(dvd::DvdConfig),
+    /// A glowing golden sun is eclipsed by a dark moon with a shimmering corona before a diamond-ring flash illuminates the logo.
+    Eclipse(eclipse::EclipseConfig),
     /// Some characters start in the wrong position and are corrected in sequence.
     Errorcorrect(errorcorrect::ErrorCorrectConfig),
     /// Expands the text from a single point.
@@ -115,6 +143,8 @@ pub enum EffectCommand {
     Highlight(highlight::HighlightConfig),
     /// A laser etches characters onto the terminal.
     Laseretch(laseretch::LaserEtchConfig),
+    /// Red-and-blue horseshoe magnets pull scattered metallic filings along magnetic field lines into the logo.
+    Magnet(magnet::MagnetConfig),
     /// Mario runs through World 1-1 Overworld for ~9 seconds before encountering the logo.
     #[command(name = "mario1-1")]
     Mario1_1(mario::MarioConfig),
@@ -137,6 +167,10 @@ pub enum EffectCommand {
     Neon(neon::NeonConfig),
     /// Four launchers orbit the canvas firing volleys of characters inward to build the input text from the center out.
     Orbittingvolley(orbittingvolley::OrbittingVolleyConfig),
+    /// A folded glowing sheet of paper unfolds along geometric creases into the crisp logo.
+    Origami(origami::OrigamiConfig),
+    /// Phosphor-green CRT oscilloscope sweeps audio waves and Lissajous curves before tracing out the logo.
+    Oscilloscope(oscilloscope::OscilloscopeConfig),
     /// Input text overflows and scrolls the terminal in a random order until eventually appearing ordered.
     Overflow(overflow::OverflowConfig),
     /// Sheet Music Boss style piano plays a falling-note song before dropping the cut-up logo and snapping it together.
@@ -183,8 +217,14 @@ pub enum EffectCommand {
     Synthgrid(synthgrid::SynthGridConfig),
     /// A jiggling Temmie (from Undertale) scurries around the screen writing the text wherever it moves.
     Temmie(temmie::TemmieConfig),
+    /// Colorful falling tetrominoes stack and clear lines before sculpting out the logo.
+    Tetris(tetris::TetrisConfig),
     /// Create a thunderstorm in the terminal.
     Thunderstorm(thunderstorm::ThunderstormConfig),
+    /// A spinning funnel cloud vacuums scattered characters into a vortex and flings them into the logo.
+    Tornado(tornado::TornadoConfig),
+    /// A chugging steam locomotive pulls letter freight cars across tracks, uncoupling each into place.
+    Train(train::TrainConfig),
     /// Types out the text letter-by-letter with a blinking terminal cursor and phosphor keystroke flash.
     Typewriter(typewriter::TypewriterConfig),
     /// Undertale characters form the shape of the letters, fade out, then the wordmark snaps on in pure white with a red SOUL heart inside the 'A'.
@@ -193,6 +233,8 @@ pub enum EffectCommand {
     Unstable(unstable::UnstableConfig),
     /// Lines of characters glitch left and right and lose detail like an old VHS tape.
     Vhstape(vhstape::VhsTapeConfig),
+    /// A spinning retro vinyl record drives pulsing equalizer bars that morph into the logo.
+    Vinyl(vinyl::VinylConfig),
     /// The logo wobbles and ripples like liquid water with shimmering caustics before calming smoothly.
     Water(water::WaterConfig),
     /// Waves travel across the terminal leaving behind the characters.
@@ -204,10 +246,13 @@ pub enum EffectCommand {
 impl EffectCommand {
     pub fn build_effect(&self) -> Box<dyn Effect> {
         match self {
+            EffectCommand::Anvil(config) => Box::new(anvil::Anvil::new(config.clone())),
+            EffectCommand::Aquarium(config) => Box::new(aquarium::Aquarium::new(config.clone())),
             EffectCommand::Beams(config) => Box::new(beams::Beams::new(config.clone())),
             EffectCommand::Binarypath(config) => Box::new(binarypath::BinaryPath::new(config.clone())),
             EffectCommand::Blackhole(config) => Box::new(blackhole::Blackhole::new(config.clone())),
             EffectCommand::Blaze(config) => Box::new(blaze::Blaze::new(config.clone())),
+            EffectCommand::Boot(config) => Box::new(boot::Boot::new(config.clone())),
             EffectCommand::Bouncyballs(config) => Box::new(bouncyballs::BouncyBalls::new(config.clone())),
             EffectCommand::Bubbles(config) => Box::new(bubbles::Bubbles::new(config.clone())),
             EffectCommand::Bulge(config) => Box::new(bulge::Bulge::new(config.clone())),
@@ -215,10 +260,14 @@ impl EffectCommand {
             EffectCommand::Candle(config) => Box::new(candle::Candle::new(config.clone())),
             EffectCommand::Circles(config) => Box::new(circles::Circles::new(config.clone())),
             EffectCommand::Colorshift(config) => Box::new(colorshift::ColorShift::new(config.clone())),
+            EffectCommand::Constellation(config) => Box::new(constellation::Constellation::new(config.clone())),
             EffectCommand::Crumble(config) => Box::new(crumble::Crumble::new(config.clone())),
             EffectCommand::Darkfountain(config) => Box::new(darkfountain::DarkFountain::new(config.clone())),
             EffectCommand::Decrypt(config) => Box::new(decrypt::Decrypt::new(config.clone())),
+            EffectCommand::Domino(config) => Box::new(domino::Domino::new(config.clone())),
             EffectCommand::Duel(config) => Box::new(duel::Duel::new(config.clone())),
+            EffectCommand::Dvd(config) => Box::new(dvd::Dvd::new(config.clone())),
+            EffectCommand::Eclipse(config) => Box::new(eclipse::Eclipse::new(config.clone())),
             EffectCommand::Errorcorrect(config) => Box::new(errorcorrect::ErrorCorrect::new(config.clone())),
             EffectCommand::Expand(config) => Box::new(expand::Expand::new(config.clone())),
             EffectCommand::Fireworks(config) => Box::new(fireworks::Fireworks::new(config.clone())),
@@ -227,6 +276,7 @@ impl EffectCommand {
             EffectCommand::Hangman(config) => Box::new(hangman::Hangman::new(config.clone())),
             EffectCommand::Highlight(config) => Box::new(highlight::Highlight::new(config.clone())),
             EffectCommand::Laseretch(config) => Box::new(laseretch::LaserEtch::new(config.clone())),
+            EffectCommand::Magnet(config) => Box::new(magnet::Magnet::new(config.clone())),
             EffectCommand::Mario1_1(config) => Box::new(mario::Mario::new(config.clone(), mario::MarioLevel::W1_1)),
             EffectCommand::Mario1_2(config) => Box::new(mario::Mario::new(config.clone(), mario::MarioLevel::W1_2)),
             EffectCommand::Mario1_3(config) => Box::new(mario::Mario::new(config.clone(), mario::MarioLevel::W1_3)),
@@ -236,6 +286,8 @@ impl EffectCommand {
             EffectCommand::Mushroom(config) => Box::new(mushroom::Mushroom::new(config.clone())),
             EffectCommand::Neon(config) => Box::new(neon::Neon::new(config.clone())),
             EffectCommand::Orbittingvolley(config) => Box::new(orbittingvolley::OrbittingVolley::new(config.clone())),
+            EffectCommand::Origami(config) => Box::new(origami::Origami::new(config.clone())),
+            EffectCommand::Oscilloscope(config) => Box::new(oscilloscope::Oscilloscope::new(config.clone())),
             EffectCommand::Overflow(config) => Box::new(overflow::Overflow::new(config.clone())),
             EffectCommand::Piano(config) => Box::new(piano::Piano::new(config.clone())),
             EffectCommand::Pixelate(config) => Box::new(pixelate::Pixelate::new(config.clone())),
@@ -259,11 +311,15 @@ impl EffectCommand {
             EffectCommand::Sweep(config) => Box::new(sweep::Sweep::new(config.clone())),
             EffectCommand::Synthgrid(config) => Box::new(synthgrid::SynthGrid::new(config.clone())),
             EffectCommand::Temmie(config) => Box::new(temmie::Temmie::new(config.clone())),
+            EffectCommand::Tetris(config) => Box::new(tetris::Tetris::new(config.clone())),
             EffectCommand::Thunderstorm(config) => Box::new(thunderstorm::Thunderstorm::new(config.clone())),
+            EffectCommand::Tornado(config) => Box::new(tornado::Tornado::new(config.clone())),
+            EffectCommand::Train(config) => Box::new(train::Train::new(config.clone())),
             EffectCommand::Typewriter(config) => Box::new(typewriter::Typewriter::new(config.clone())),
             EffectCommand::Undertale(config) => Box::new(undertale::Undertale::new(config.clone())),
             EffectCommand::Unstable(config) => Box::new(unstable::Unstable::new(config.clone())),
             EffectCommand::Vhstape(config) => Box::new(vhstape::VhsTape::new(config.clone())),
+            EffectCommand::Vinyl(config) => Box::new(vinyl::Vinyl::new(config.clone())),
             EffectCommand::Water(config) => Box::new(water::Water::new(config.clone())),
             EffectCommand::Waves(config) => Box::new(waves::Waves::new(config.clone())),
             EffectCommand::Wipe(config) => Box::new(wipe::Wipe::new(config.clone())),
@@ -272,10 +328,13 @@ impl EffectCommand {
 
     pub fn name(&self) -> &'static str {
         match self {
+            EffectCommand::Anvil(_) => "anvil",
+            EffectCommand::Aquarium(_) => "aquarium",
             EffectCommand::Beams(_) => "beams",
             EffectCommand::Binarypath(_) => "binarypath",
             EffectCommand::Blackhole(_) => "blackhole",
             EffectCommand::Blaze(_) => "blaze",
+            EffectCommand::Boot(_) => "boot",
             EffectCommand::Bouncyballs(_) => "bouncyballs",
             EffectCommand::Bubbles(_) => "bubbles",
             EffectCommand::Bulge(_) => "bulge",
@@ -283,10 +342,14 @@ impl EffectCommand {
             EffectCommand::Candle(_) => "candle",
             EffectCommand::Circles(_) => "circles",
             EffectCommand::Colorshift(_) => "colorshift",
+            EffectCommand::Constellation(_) => "constellation",
             EffectCommand::Crumble(_) => "crumble",
             EffectCommand::Darkfountain(_) => "darkfountain",
             EffectCommand::Decrypt(_) => "decrypt",
+            EffectCommand::Domino(_) => "domino",
             EffectCommand::Duel(_) => "duel",
+            EffectCommand::Dvd(_) => "dvd",
+            EffectCommand::Eclipse(_) => "eclipse",
             EffectCommand::Errorcorrect(_) => "errorcorrect",
             EffectCommand::Expand(_) => "expand",
             EffectCommand::Fireworks(_) => "fireworks",
@@ -295,6 +358,7 @@ impl EffectCommand {
             EffectCommand::Hangman(_) => "hangman",
             EffectCommand::Highlight(_) => "highlight",
             EffectCommand::Laseretch(_) => "laseretch",
+            EffectCommand::Magnet(_) => "magnet",
             EffectCommand::Mario1_1(_) => "mario1-1",
             EffectCommand::Mario1_2(_) => "mario1-2",
             EffectCommand::Mario1_3(_) => "mario1-3",
@@ -304,6 +368,8 @@ impl EffectCommand {
             EffectCommand::Mushroom(_) => "mushroom",
             EffectCommand::Neon(_) => "neon",
             EffectCommand::Orbittingvolley(_) => "orbittingvolley",
+            EffectCommand::Origami(_) => "origami",
+            EffectCommand::Oscilloscope(_) => "oscilloscope",
             EffectCommand::Overflow(_) => "overflow",
             EffectCommand::Piano(_) => "piano",
             EffectCommand::Pixelate(_) => "pixelate",
@@ -327,11 +393,15 @@ impl EffectCommand {
             EffectCommand::Sweep(_) => "sweep",
             EffectCommand::Synthgrid(_) => "synthgrid",
             EffectCommand::Temmie(_) => "temmie",
+            EffectCommand::Tetris(_) => "tetris",
             EffectCommand::Thunderstorm(_) => "thunderstorm",
+            EffectCommand::Tornado(_) => "tornado",
+            EffectCommand::Train(_) => "train",
             EffectCommand::Typewriter(_) => "typewriter",
             EffectCommand::Undertale(_) => "undertale",
             EffectCommand::Unstable(_) => "unstable",
             EffectCommand::Vhstape(_) => "vhstape",
+            EffectCommand::Vinyl(_) => "vinyl",
             EffectCommand::Water(_) => "water",
             EffectCommand::Waves(_) => "waves",
             EffectCommand::Wipe(_) => "wipe",
