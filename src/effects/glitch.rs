@@ -182,6 +182,7 @@ pub(crate) struct GlitchPlan {
     montage_end_sec: f64,
     reconverge_end_sec: f64,
     total_frames: usize,
+    allow_full_replacement: bool,
     pool_len: usize,
     text_state: Vec<Option<(Coord, Option<&'static str>, Option<Color>)>>,
     overlay: Vec<OverlayCell>,
@@ -292,10 +293,31 @@ impl GlitchPlan {
         }
 
         // Overlay pool supports RGB chromatic ghosts, static bars, macro-pixels, bulged raster, flames & rain!
+        // Ensure full-image replacement clips (`ChunkyPixel`, `OversizedBulge`) never truncate rows.
+        let canvas_area =
+            (canvas.width.max(1) as usize).saturating_mul(canvas.height.max(1) as usize);
+        let bulge_w = ((2.0 * (hw * 1.38 + 1.0)).ceil() as i64 + 3)
+            .min(canvas.width.max(1)) as usize;
+        let bulge_h = ((2.0 * (hh * 1.44 + 1.0)).ceil() as i64 + 3)
+            .min(canvas.height.max(1)) as usize;
+        let pix_w = (((text_w + 4) / 5) * 5).min(canvas.width.max(1)) as usize;
+        let pix_h = (((text_h + 2) / 3) * 3).min(canvas.height.max(1)) as usize;
+        let replacement_need = bulge_w
+            .saturating_mul(bulge_h)
+            .max(pix_w.saturating_mul(pix_h))
+            .min(canvas_area);
+        let full_need = replacement_need
+            .saturating_add((canvas.width.max(0) as usize) / 2)
+            .min(canvas_area);
+        const MAX_GLITCH_POOL: usize = 16_384;
+        let allow_full_replacement = n > 0 && full_need <= MAX_GLITCH_POOL;
         let pool_len = if n == 0 {
             0
+        } else if allow_full_replacement {
+            let base_fx = (canvas_area / 2).clamp(240, 2600).min(canvas_area);
+            full_need.max(base_fx)
         } else {
-            ((canvas.width * canvas.height) as usize / 2).clamp(240, 2600)
+            (canvas_area / 2).clamp(240, 2600).min(canvas_area)
         };
 
         let blank = OverlayCell {
@@ -326,6 +348,7 @@ impl GlitchPlan {
             montage_end_sec,
             reconverge_end_sec,
             total_frames,
+            allow_full_replacement,
             pool_len,
             text_state: vec![None; n],
             overlay: vec![blank; pool_len],
@@ -562,53 +585,77 @@ impl GlitchPlan {
                     }
                 }
                 ClipStyle::ChunkyPixel => {
-                    self.hide_all_text(&mut text_actions);
                     let bw = 5i64.min(self.canvas.width.max(1));
                     let bh = 3i64.min(self.canvas.height.max(1));
-                    let mut buckets: HashMap<(i64, i64), [u8; 3]> = HashMap::new();
                     let pal: [[u8; 3]; 4] = [
                         [255, 84, 148],
                         [255, 212, 64],
                         [48, 232, 168],
                         [56, 184, 255],
                     ];
-                    for &c in &self.coords {
-                        let bx = (c.column - self.text_left).div_euclid(bw);
-                        let by = (c.row - self.text_bottom).div_euclid(bh);
-                        let col = pal[((bx.unsigned_abs() + by.unsigned_abs()) as usize) % pal.len()];
-                        buckets.insert((bx, by), col);
-                    }
-                    for ((bx, by), col) in buckets {
-                        for dy in 0..bh {
-                            for dx in 0..bw {
-                                let c = Coord::new(self.text_left + bx * bw + dx, self.text_bottom + by * bh + dy);
-                                if self.canvas.coord_is_in_canvas(c) {
-                                    fx_map.insert(c, ("█", col));
+                    if !self.allow_full_replacement {
+                        // Fallback for very large images: recolor native cells by macro-pixel bucket.
+                        for idx in 0..n {
+                            let h = self.coords[idx];
+                            let bx = (h.column - self.text_left).div_euclid(bw);
+                            let by = (h.row - self.text_bottom).div_euclid(bh);
+                            let col = pal[((bx.unsigned_abs() + by.unsigned_abs()) as usize) % pal.len()];
+                            self.set_text(idx, h, Some("█"), col, &mut text_actions);
+                        }
+                    } else {
+                        self.hide_all_text(&mut text_actions);
+                        let mut buckets: HashMap<(i64, i64), [u8; 3]> = HashMap::new();
+                        for &c in &self.coords {
+                            let bx = (c.column - self.text_left).div_euclid(bw);
+                            let by = (c.row - self.text_bottom).div_euclid(bh);
+                            let col = pal[((bx.unsigned_abs() + by.unsigned_abs()) as usize) % pal.len()];
+                            buckets.insert((bx, by), col);
+                        }
+                        for ((bx, by), col) in buckets {
+                            for dy in 0..bh {
+                                for dx in 0..bw {
+                                    let c = Coord::new(self.text_left + bx * bw + dx, self.text_bottom + by * bh + dy);
+                                    if self.canvas.coord_is_in_canvas(c) {
+                                        fx_map.insert(c, ("█", col));
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 ClipStyle::OversizedBulge => {
-                    self.hide_all_text(&mut text_actions);
-                    let sx = 1.24 + 0.14 * (local_u * PI).sin();
-                    let sy = 1.28 + 0.16 * (local_u * PI).sin();
-                    let min_c = ((self.cx - self.hw * sx - 1.0).floor() as i64).max(self.canvas.left);
-                    let max_c = ((self.cx + self.hw * sx + 1.0).ceil() as i64).min(self.canvas.right);
-                    let min_r = ((self.cy - self.hh * sy - 1.0).floor() as i64).max(self.canvas.bottom);
-                    let max_r = ((self.cy + self.hh * sy + 1.0).ceil() as i64).min(self.canvas.top);
-                    for row in min_r..=max_r {
-                        for col in min_c..=max_c {
-                            let dx = (col as f64 - self.cx) / (self.hw * sx);
-                            let dy = (row as f64 - self.cy) / (self.hh * sy);
+                    if !self.allow_full_replacement {
+                        // Fallback for very large images: preserve complete native shape with radial gloss.
+                        for idx in 0..n {
+                            let h = self.coords[idx];
+                            let dx = (h.column as f64 - self.cx) / self.hw;
+                            let dy = (h.row as f64 - self.cy) / self.hh;
                             let r2 = (dx * dx + dy * dy).min(2.5);
-                            let warp = 1.0 / (1.0 + 0.34 * (1.0 - 0.38 * r2).max(0.0));
-                            let gx = (self.cx + dx * warp * self.hw).round() as i64 - self.text_left;
-                            let gy = (self.cy + dy * warp * self.hh).round() as i64 - self.text_bottom;
-                            if self.sample_src(gx, gy).is_some() {
-                                let gloss = (1.0 - 0.55 * r2).clamp(0.0, 1.0) * 0.45;
-                                let c = lerp_rgb([168, 85, 247], [255, 240, 255], gloss);
-                                fx_map.insert(Coord::new(col, row), ("█", c));
+                            let gloss = (1.0 - 0.55 * r2).clamp(0.0, 1.0) * 0.45;
+                            let c = lerp_rgb([168, 85, 247], [255, 240, 255], gloss);
+                            self.set_text(idx, h, Some("█"), c, &mut text_actions);
+                        }
+                    } else {
+                        self.hide_all_text(&mut text_actions);
+                        let sx = 1.24 + 0.14 * (local_u * PI).sin();
+                        let sy = 1.28 + 0.16 * (local_u * PI).sin();
+                        let min_c = ((self.cx - self.hw * sx - 1.0).floor() as i64).max(self.canvas.left);
+                        let max_c = ((self.cx + self.hw * sx + 1.0).ceil() as i64).min(self.canvas.right);
+                        let min_r = ((self.cy - self.hh * sy - 1.0).floor() as i64).max(self.canvas.bottom);
+                        let max_r = ((self.cy + self.hh * sy + 1.0).ceil() as i64).min(self.canvas.top);
+                        for row in min_r..=max_r {
+                            for col in min_c..=max_c {
+                                let dx = (col as f64 - self.cx) / (self.hw * sx);
+                                let dy = (row as f64 - self.cy) / (self.hh * sy);
+                                let r2 = (dx * dx + dy * dy).min(2.5);
+                                let warp = 1.0 / (1.0 + 0.34 * (1.0 - 0.38 * r2).max(0.0));
+                                let gx = (self.cx + dx * warp * self.hw).round() as i64 - self.text_left;
+                                let gy = (self.cy + dy * warp * self.hh).round() as i64 - self.text_bottom;
+                                if self.sample_src(gx, gy).is_some() {
+                                    let gloss = (1.0 - 0.55 * r2).clamp(0.0, 1.0) * 0.45;
+                                    let c = lerp_rgb([168, 85, 247], [255, 240, 255], gloss);
+                                    fx_map.insert(Coord::new(col, row), ("█", c));
+                                }
                             }
                         }
                     }

@@ -443,3 +443,243 @@ fn undertale_heart_does_not_cover_inner_input_text() {
         );
     }
 }
+
+#[test]
+fn default_canvas_does_not_show_blank_scenes_for_mario_duel_piano() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    for effect in [
+        "mario1-1",
+        "mario1-2",
+        "mario1-3",
+        "mario1-4",
+        "duel",
+        "piano",
+    ] {
+        for input in [SAMPLE_LOGO, "HELLO"] {
+            let mut outs = Vec::new();
+            for fx_env in ["0", "force"] {
+                let mut child = Command::new(bin)
+                    .env("TTFX_FX", fx_env)
+                    .args([
+                        "--parity-dump",
+                        "--seed",
+                        "19",
+                        "--frame-rate",
+                        "20",
+                        "--canvas-width",
+                        "-1",
+                        "--canvas-height",
+                        "-1",
+                        "--ignore-terminal-dimensions",
+                        effect,
+                    ])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                child
+                    .stdin
+                    .as_mut()
+                    .unwrap()
+                    .write_all(input.as_bytes())
+                    .unwrap();
+                let output = child.wait_with_output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "{effect} (TTFX_FX={fx_env}) failed on default canvas: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let frames = parse_frames(&output.stdout);
+                assert!(
+                    !frames.is_empty(),
+                    "{effect} produced zero frames on default canvas"
+                );
+                let blank_frames = frames
+                    .iter()
+                    .filter(|f| strip_ansi(f).trim().is_empty())
+                    .count();
+                assert_eq!(
+                    blank_frames, 0,
+                    "{effect} (TTFX_FX={fx_env}) produced {blank_frames}/{} blank frames on default canvas",
+                    frames.len()
+                );
+                let last_plain = strip_ansi(frames.last().unwrap());
+                for line in input.lines() {
+                    let trimmed = line.trim();
+                    assert!(
+                        last_plain.contains(trimmed),
+                        "{effect} (TTFX_FX={fx_env}) final frame missing {trimmed:?}"
+                    );
+                }
+                outs.push(output.stdout);
+            }
+            assert!(
+                outs[0] == outs[1],
+                "{effect} diverged between reference and fx engines on default canvas"
+            );
+        }
+    }
+}
+
+#[test]
+fn water_and_bulge_preserve_top_rows_on_large_80x50_input() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    let row = "#".repeat(80);
+    let large_input = std::iter::repeat_n(row.as_str(), 50)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    for effect in ["water", "bulge"] {
+        let mut outs = Vec::new();
+        for fx_env in ["0", "force"] {
+            let mut child = Command::new(bin)
+                .env("TTFX_FX", fx_env)
+                .args([
+                    "--parity-dump",
+                    "--seed",
+                    "7",
+                    "--frame-rate",
+                    "12",
+                    "--canvas-width",
+                    "80",
+                    "--canvas-height",
+                    "50",
+                    "--ignore-terminal-dimensions",
+                    effect,
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(large_input.as_bytes())
+                .unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(
+                output.status.success(),
+                "{effect} (TTFX_FX={fx_env}) failed on 80x50 input: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let frames = parse_frames(&output.stdout);
+            // Sample animated frames where the full 80x50 overlay image is active:
+            // for water, calming phase (~5.0s -> frame 60 at 12fps);
+            // for bulge, peak bulge phase (~2.7s -> frame 32 at 12fps).
+            let check_idx = if effect == "water" {
+                (frames.len() * 75) / 100
+            } else {
+                (frames.len() * 44) / 100
+            };
+            let plain = strip_ansi(&frames[check_idx]);
+            let top_line = plain.lines().next().unwrap_or("");
+            let non_space = top_line.chars().filter(|c| !c.is_whitespace()).count();
+            assert!(
+                non_space >= 60,
+                "{effect} (TTFX_FX={fx_env}) truncated upper rows on 80x50 frame {check_idx}: top row had only {non_space} visible cells"
+            );
+            outs.push(output.stdout);
+        }
+        assert!(
+            outs[0] == outs[1],
+            "{effect} diverged between reference and fx engines on 80x50 input"
+        );
+    }
+}
+
+#[test]
+fn glitch_montage_clips_preserve_upper_rows_on_80x24_input() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    let row = "#".repeat(80);
+    let solid_80x24 = std::iter::repeat_n(row.as_str(), 24)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut outs = Vec::new();
+    for fx_env in ["0", "force"] {
+        let mut child = Command::new(bin)
+            .env("TTFX_FX", fx_env)
+            .args([
+                "--parity-dump",
+                "--seed",
+                "42",
+                "--frame-rate",
+                "15",
+                "--canvas-width",
+                "80",
+                "--canvas-height",
+                "24",
+                "--ignore-terminal-dimensions",
+                "glitch",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(solid_80x24.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "glitch (TTFX_FX={fx_env}) failed on 80x24 input: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let frames = parse_frames(&output.stdout);
+        // Check every frame across the 6-second montage window (2.20s..8.20s at 15fps -> frames 33..123).
+        let start = 33.min(frames.len());
+        let end = 123.min(frames.len());
+        let mut saw_chunky = 0usize;
+        let mut saw_bulge = 0usize;
+        for (i, frame) in frames[start..end].iter().enumerate() {
+            let plain = strip_ansi(frame);
+            let lines: Vec<&str> = plain.lines().collect();
+            let upper_four_non_space: usize = lines
+                .iter()
+                .take(4)
+                .map(|l| l.chars().filter(|c| !c.is_whitespace()).count())
+                .sum();
+            assert!(
+                upper_four_non_space >= 80,
+                "glitch (TTFX_FX={fx_env}) lost upper rows on montage frame {} (only {upper_four_non_space} cells in top 4 rows)",
+                start + i
+            );
+            let top_non_space = lines
+                .first()
+                .map(|l| l.chars().filter(|c| !c.is_whitespace()).count())
+                .unwrap_or(0);
+            if frame.contains("38;2;255;84;148m█") {
+                saw_chunky += 1;
+                assert_eq!(
+                    top_non_space, 80,
+                    "glitch ChunkyPixel (TTFX_FX={fx_env}) truncated top row on frame {}",
+                    start + i
+                );
+            }
+            if frame.contains(";251m█") {
+                saw_bulge += 1;
+                assert!(
+                    top_non_space >= 60,
+                    "glitch OversizedBulge (TTFX_FX={fx_env}) truncated top row on frame {}",
+                    start + i
+                );
+            }
+        }
+        assert!(
+            saw_chunky > 0 && saw_bulge > 0,
+            "expected seed 42 montage to exercise both ChunkyPixel ({saw_chunky}) and OversizedBulge ({saw_bulge})"
+        );
+        outs.push(output.stdout);
+    }
+    assert!(
+        outs[0] == outs[1],
+        "glitch diverged between reference and fx engines on 80x24 input"
+    );
+}

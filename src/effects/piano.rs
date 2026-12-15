@@ -353,17 +353,20 @@ impl PianoPlan {
             }
         }
 
-        // Timeline (~12.4 seconds total):
+        // Timeline:
+        // When `show_piano` fits (~12.4 seconds total):
         //   0.00s .. 0.75s : piano keyboard & lanes appear
         //   0.75s .. 7.15s : lively Sheet Music Boss song (~6.4s -> ~7s mark!)
         //   7.15s .. 9.65s : cut-up logo slices fall like musical notes & play chords
         //   9.65s .. 11.05s: cut-up logo pieces glide together & snap into exact alignment
         //  11.05s .. 12.40s: crisp final logo hold (piano faded cleanly out)
-        let intro_end_sec = 0.75;
-        let logo_drop_sec = 7.15;
-        let reassemble_sec = 9.65;
-        let lock_sec = 11.05;
-        let total_sec = 12.40;
+        // When the canvas is too small for the piano stage, skip the song wait and jump
+        // straight into the falling/staggered slice reassembly.
+        let (intro_end_sec, logo_drop_sec, reassemble_sec, lock_sec, total_sec) = if show_piano {
+            (0.75, 7.15, 9.65, 11.05, 12.40)
+        } else {
+            (0.0, 0.0, 1.35, 2.35, 3.45)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let play_h = (canvas.top - kb_top).max(6) as f64;
@@ -402,14 +405,24 @@ impl PianoPlan {
                 0.5
             };
             let wave = ((s as f64 * 1.45).sin() * 0.5 + 0.5) * 0.55;
-            let arrive_sec = logo_drop_sec + 0.45 + frac * 0.85 + wave * 0.45;
+            let arrive_sec = if show_piano {
+                logo_drop_sec + 0.45 + frac * 0.85 + wave * 0.45
+            } else {
+                0.45 + frac * 0.55 + wave * 0.25
+            };
             // Distinct vertical cut stagger (-3..+4 rows) and slight horizontal cut separation
-            let stagger_dy = match s % 5 {
+            let raw_stagger = match s % 5 {
                 0 => 4,
                 1 => -2,
                 2 => 2,
                 3 => -3,
                 _ => 1,
+            };
+            let stagger_dy = if show_piano {
+                raw_stagger
+            } else {
+                let max_s = ((canvas.height - 1) / 4).clamp(0, 2);
+                raw_stagger.clamp(-max_s, max_s)
             };
             let cut_dx = if show_piano {
                 ((s as f64 - center_s) * 0.55).round() as i64
@@ -517,11 +530,16 @@ impl PianoPlan {
             }
         } else if t < self.reassemble_sec {
             // Cut-up logo slices fall downward like musical note strips!
-            let drop_span = (self.canvas.top - self.canvas.text_bottom + 6).max(10) as f64;
+            let fall_dur = if self.show_piano { 1.05 } else { 0.65 };
+            let drop_span = if self.show_piano {
+                (self.canvas.top - self.canvas.text_bottom + 6).max(10) as f64
+            } else {
+                (self.canvas.height - 1).clamp(0, 8) as f64
+            };
             for (idx, &home) in self.coords.iter().enumerate() {
                 let s_idx = self.char_slice[idx];
                 let slice = self.slices[s_idx];
-                let fall_start = slice.arrive_sec - 1.05;
+                let fall_start = slice.arrive_sec - fall_dur;
                 if t < fall_start {
                     if self.text_state[idx].is_some() {
                         self.text_state[idx] = None;
@@ -530,11 +548,11 @@ impl PianoPlan {
                     continue;
                 }
 
-                let p = ((t - fall_start) / 1.05).clamp(0.0, 1.0);
+                let p = ((t - fall_start) / fall_dur).clamp(0.0, 1.0);
                 // Smooth Synthesia glide into staggered cut-up formation!
                 let ease = 1.0 - (1.0 - p).powf(2.4);
                 let dy_fall = ((1.0 - ease) * drop_span).round() as i64;
-                let bob = if p >= 1.0 {
+                let bob = if p >= 1.0 && (self.show_piano || self.canvas.height > 2) {
                     (((t - slice.arrive_sec) * 6.0 + s_idx as f64 * 0.7).sin() * 0.5).round() as i64
                 } else {
                     0

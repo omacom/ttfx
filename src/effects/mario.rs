@@ -226,15 +226,19 @@ impl MarioPlan {
         let show_level = canvas.height >= 14 && canvas.width >= 32;
         let ground_y = canvas.bottom + 2;
 
-        // Timeline (~12.4 seconds total):
+        // Timeline:
+        // When `show_level` fits (~12.4 seconds total):
         //   0.00s .. 9.00s : Full ~9-second Super Mario Bros World 1-X run!
         //   9.00s .. 10.35s: Mario encounters the OMARCHY logo & celebrates!
         //  10.35s .. 11.15s: Level scenery fades smoothly away leaving the crisp logo!
         //  11.15s .. 12.40s: Intact final logo hold
-        let encounter_sec = 9.00;
-        let fade_start_sec = 10.35;
-        let lock_sec = 11.15;
-        let total_sec = 12.40;
+        // When the canvas is too small for the full scrolling stage, skip the 9s blank wait
+        // and play a compact themed reveal directly on the text.
+        let (encounter_sec, fade_start_sec, lock_sec, total_sec) = if show_level {
+            (9.00, 10.35, 11.15, 12.40)
+        } else {
+            (0.0, 0.0, 1.20, 2.30)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_level {
@@ -549,34 +553,59 @@ impl MarioPlan {
                 }
             }
         } else if t < self.lock_sec {
-            // Logo scrolls smoothly in from the right as Mario encounters it, then gleams brightly!
-            let slide_u = ((t - self.encounter_sec) / 0.85).clamp(0.0, 1.0);
-            let ease = 1.0 - (1.0 - slide_u).powf(3.0);
-            let dx_slide = if self.show_level {
-                ((1.0 - ease) * (self.canvas.width as f64 * 0.45)).round() as i64
-            } else {
-                0
-            };
-            let flash = if slide_u > 0.85 {
-                ((1.0 - slide_u) / 0.15 * PI).sin() * 0.45
-            } else {
-                0.0
-            };
+            if self.show_level {
+                // Logo scrolls smoothly in from the right as Mario encounters it, then gleams brightly!
+                let slide_u = ((t - self.encounter_sec) / 0.85).clamp(0.0, 1.0);
+                let ease = 1.0 - (1.0 - slide_u).powf(3.0);
+                let dx_slide = ((1.0 - ease) * (self.canvas.width as f64 * 0.45)).round() as i64;
+                let flash = if slide_u > 0.85 {
+                    ((1.0 - slide_u) / 0.15 * PI).sin() * 0.45
+                } else {
+                    0.0
+                };
 
-            for (idx, &home) in self.coords.iter().enumerate() {
-                let col = home.column + dx_slide;
-                let coord = Coord::new(col, home.row);
-                if self.canvas.coord_is_in_canvas(coord) {
-                    let lit = lerp_rgb(self.final_rgb[idx], [255, 252, 220], flash);
+                for (idx, &home) in self.coords.iter().enumerate() {
+                    let col = home.column + dx_slide;
+                    let coord = Coord::new(col, home.row);
+                    if self.canvas.coord_is_in_canvas(coord) {
+                        let lit = lerp_rgb(self.final_rgb[idx], [255, 252, 220], flash);
+                        let c = rgb_color(lit);
+                        let target = Some((coord, Some(c)));
+                        if self.text_state[idx] != target {
+                            self.text_state[idx] = target;
+                            text_actions.push(TextAction::PlaceColor(idx, coord, c));
+                        }
+                    } else if self.text_state[idx].is_some() {
+                        self.text_state[idx] = None;
+                        text_actions.push(TextAction::Hide(idx));
+                    }
+                }
+            } else {
+                // Compact themed reveal on tight canvases (no blank waiting period).
+                let u = (t / self.lock_sec.max(0.1)).clamp(0.0, 1.0);
+                let accent = match self.level {
+                    MarioLevel::W1_1 => [255, 218, 48],
+                    MarioLevel::W1_2 => [72, 224, 240],
+                    MarioLevel::W1_3 => [255, 224, 96],
+                    MarioLevel::W1_4 => [255, 112, 32],
+                };
+                let text_w = (self.canvas.text_right - self.canvas.text_left).max(1) as f64;
+                let wave_pos = -0.15 + u * 1.35;
+                for (idx, &home) in self.coords.iter().enumerate() {
+                    let xn = (home.column - self.canvas.text_left) as f64 / text_w;
+                    let dist = (xn - wave_pos).abs();
+                    let pulse = (1.0 - (dist / 0.24).min(1.0)).powi(2);
+                    let lit = if xn <= wave_pos + 0.06 {
+                        lerp_rgb(self.final_rgb[idx], accent, pulse * 0.85)
+                    } else {
+                        lerp_rgb(scale_rgb(self.final_rgb[idx], 0.35), accent, pulse * 0.55)
+                    };
                     let c = rgb_color(lit);
-                    let target = Some((coord, Some(c)));
+                    let target = Some((home, Some(c)));
                     if self.text_state[idx] != target {
                         self.text_state[idx] = target;
-                        text_actions.push(TextAction::PlaceColor(idx, coord, c));
+                        text_actions.push(TextAction::PlaceColor(idx, home, c));
                     }
-                } else if self.text_state[idx].is_some() {
-                    self.text_state[idx] = None;
-                    text_actions.push(TextAction::Hide(idx));
                 }
             }
         } else {

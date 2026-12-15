@@ -221,15 +221,27 @@ impl DuelPlan {
             });
         }
 
-        // Timeline (~9.35 seconds total):
+        // Timeline:
+        // When `show_duel` fits (~9.35 seconds total):
         //   0.00s .. 6.00s: intense 6-second stickman sword duel!
         //   6.00s .. 6.32s: brutal center slam & blinding shockwave freeze!
         //   6.32s .. 7.90s: logo explodes outward from impact and snaps cleanly into place!
         //   7.90s .. 9.35s: crisp intact final logo hold
-        let slam_sec = 6.00;
-        let impact_end_sec = 6.32;
-        let settle_sec = 7.90;
-        let total_sec = 9.35;
+        // When the canvas is too small for the duel arena, launch straight into the explosion.
+        if !show_duel && !shards.is_empty() {
+            let min_delay = shards
+                .iter()
+                .map(|s| s.launch_delay)
+                .fold(f64::INFINITY, f64::min);
+            for s in &mut shards {
+                s.launch_delay = (s.launch_delay - min_delay).max(0.0);
+            }
+        }
+        let (slam_sec, impact_end_sec, settle_sec, total_sec) = if show_duel {
+            (6.00, 6.32, 7.90, 9.35)
+        } else {
+            (0.0, 0.0, 1.55, 2.75)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_duel { 620 } else { 0 };
@@ -699,7 +711,7 @@ impl DuelPlan {
             for (idx, &home) in self.coords.iter().enumerate() {
                 let sh = self.shards[idx];
                 let local = ((age - sh.launch_delay) / (dur - sh.launch_delay).max(0.2)).clamp(0.0, 1.0);
-                if local <= 0.0 {
+                if (self.show_duel && local <= 0.0) || (!self.show_duel && age < sh.launch_delay) {
                     if self.text_state[idx].is_some() {
                         self.text_state[idx] = None;
                         text_actions.push(TextAction::Hide(idx));

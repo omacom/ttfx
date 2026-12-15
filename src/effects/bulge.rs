@@ -101,8 +101,10 @@ pub(crate) struct BulgePlan {
     hw: f64,
     hh: f64,
     /// Dense source bitmap: row-major [0..text_h][0..text_w] -> Option<rgb>
+    coords: Vec<Coord>,
     src_grid: Vec<Option<[u8; 3]>>,
     final_rgb: Vec<[u8; 3]>,
+    use_overlay: bool,
     pool_len: usize,
     fps: f64,
     tiny_end: usize,
@@ -171,17 +173,16 @@ impl BulgePlan {
         let total_frames = bounce_end + flash_frames + hold_frames;
 
         // Compute exact safe overlay pool capacity from the peak oversized bulge footprint.
-        let max_scale = 1.44;
-        let max_bulge = 0.44;
-        let est_w = ((text_w as f64 * max_scale * (1.0 + max_bulge * 0.55)).ceil() as i64 + 4)
-            .min(canvas.width.max(1));
-        let est_h = ((text_h as f64 * max_scale * (1.0 + max_bulge * 0.55)).ceil() as i64 + 4)
-            .min(canvas.height.max(1));
-        let pool_len = if n == 0 {
-            0
-        } else {
-            ((est_w * est_h) as usize).min(3600).max(n.min(256))
-        };
+        let canvas_area =
+            (canvas.width.max(1) as usize).saturating_mul(canvas.height.max(1) as usize);
+        let max_eff_x = 1.40 * (1.0 + 0.50 * 0.65);
+        let max_eff_y = 1.46 * (1.0 + 0.50 * 0.65);
+        let est_w = ((2.0 * (hw * max_eff_x + 1.0)).ceil() as i64 + 3).min(canvas.width.max(1));
+        let est_h = ((2.0 * (hh * max_eff_y + 1.0)).ceil() as i64 + 3).min(canvas.height.max(1));
+        let needed_pool = ((est_w as usize).saturating_mul(est_h as usize)).min(canvas_area);
+        const MAX_BULGE_POOL: usize = 16_384;
+        let use_overlay = n > 0 && needed_pool <= MAX_BULGE_POOL;
+        let pool_len = if use_overlay { needed_pool } else { 0 };
 
         let blank = OverlayCell {
             coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
@@ -192,6 +193,7 @@ impl BulgePlan {
 
         BulgePlan {
             canvas: canvas.clone(),
+            coords: coords.to_vec(),
             text_left,
             text_bottom,
             text_w,
@@ -202,6 +204,7 @@ impl BulgePlan {
             hh,
             src_grid,
             final_rgb,
+            use_overlay,
             pool_len,
             fps,
             tiny_end,
@@ -283,154 +286,185 @@ impl BulgePlan {
         let mut text_actions = Vec::new();
 
         if f < self.bounce_end && !self.final_rgb.is_empty() {
-            // Hide real text while the scaled/bulged rasterized logo animates.
-            for idx in 0..self.text_state.len() {
-                if self.text_state[idx].is_some() {
-                    self.text_state[idx] = None;
-                    text_actions.push(TextAction::Hide(idx));
-                }
-            }
-
             let (sx, sy, bulge_k, sheen) = self.kinematics(f);
-            let eff_max_x = sx * (1.0 + bulge_k.max(0.0) * 0.65);
-            let eff_max_y = sy * (1.0 + bulge_k.max(0.0) * 0.65);
 
-            let min_col = ((self.cx - self.hw * eff_max_x - 1.0).floor() as i64)
-                .max(self.canvas.left);
-            let max_col = ((self.cx + self.hw * eff_max_x + 1.0).ceil() as i64)
-                .min(self.canvas.right);
-            let min_row = ((self.cy - self.hh * eff_max_y - 1.0).floor() as i64)
-                .max(self.canvas.bottom);
-            let max_row = ((self.cy + self.hh * eff_max_y + 1.0).ceil() as i64)
-                .min(self.canvas.top);
-
-            let mut out_idx = 0usize;
-
-            if sx < 0.88 && sy < 0.88 {
-                // Downsampling mode (miniature -> growing logo):
-                // Area-sample each target cell's source footprint so tiny scales stay crisp & readable.
-                let inv_x = 1.0 / sx.max(0.08);
-                let inv_y = 1.0 / sy.max(0.08);
-                for row in min_row..=max_row {
-                    for col in min_col..=max_col {
-                        if out_idx >= self.pool_len {
-                            break;
-                        }
-                        let src_cx = self.cx + (col as f64 - self.cx) * inv_x;
-                        let src_cy = self.cy + (row as f64 - self.cy) * inv_y;
-                        let half_fx = (inv_x * 0.5).max(0.5);
-                        let half_fy = (inv_y * 0.5).max(0.5);
-
-                        let x0 = (src_cx - half_fx).floor() as i64 - self.text_left;
-                        let x1 = (src_cx + half_fx).ceil() as i64 - self.text_left;
-                        let y0 = (src_cy - half_fy).floor() as i64 - self.text_bottom;
-                        let y1 = (src_cy + half_fy).ceil() as i64 - self.text_bottom;
-
-                        let mut sr = 0u64;
-                        let mut sg = 0u64;
-                        let mut sb = 0u64;
-                        let mut hits = 0u64;
-                        let mut total = 0u64;
-                        let mut top_hits = 0u64;
-                        let mut bot_hits = 0u64;
-                        let mid_y = (y0 + y1) / 2;
-
-                        for gy in y0..=y1 {
-                            for gx in x0..=x1 {
-                                total += 1;
-                                if let Some(rgb) = self.sample_src(gx, gy) {
-                                    sr += rgb[0] as u64;
-                                    sg += rgb[1] as u64;
-                                    sb += rgb[2] as u64;
-                                    hits += 1;
-                                    if gy >= mid_y {
-                                        top_hits += 1;
-                                    } else {
-                                        bot_hits += 1;
-                                    }
-                                }
-                            }
-                        }
-
-                        if hits == 0 {
-                            continue;
-                        }
-                        let density = hits as f64 / total.max(1) as f64;
-                        let threshold = if sx < 0.30 { 0.14 } else { 0.22 };
-                        if density < threshold {
-                            continue;
-                        }
-                        let avg = [(sr / hits) as u8, (sg / hits) as u8, (sb / hits) as u8];
-                        // Gentle warm glow when very small so the tiny logo pops cleanly.
-                        let tiny_boost = ((0.35 - sx) / 0.25).clamp(0.0, 1.0) * 0.25;
-                        let lit = lerp_rgb(avg, [255, 255, 255], tiny_boost);
-                        let sym = if density > 0.52 {
-                            "█"
-                        } else if top_hits > bot_hits * 2 {
-                            "▀"
-                        } else if bot_hits > top_hits * 2 {
-                            "▄"
-                        } else if density > 0.32 {
-                            "▓"
-                        } else {
-                            "▒"
-                        };
-
-                        self.overlay[out_idx] = OverlayCell {
-                            coord: Coord::new(col, row),
-                            sym,
-                            fg: rgb_color(lit),
-                            visible: true,
-                        };
-                        out_idx += 1;
+            if !self.use_overlay {
+                // Fallback for very large images: preserve 100% of native characters with radial inflation sheen.
+                let bright_scale = (sx / 1.32).clamp(0.25, 1.15);
+                for (idx, &coord) in self.coords.iter().enumerate() {
+                    let dx = (coord.column as f64 - self.cx) / self.hw;
+                    let dy = (coord.row as f64 - self.cy) / self.hh;
+                    let r2 = (dx * dx + dy * dy).min(2.6);
+                    let bulge_gloss = (sheen + 0.18 * (bright_scale - 0.5).max(0.0))
+                        * (1.0 - 0.55 * r2).clamp(0.0, 1.0);
+                    let rim_shade = if bulge_k > 0.05 {
+                        ((r2 - 0.55).max(0.0) * 0.25 * bulge_k).clamp(0.0, 0.25)
+                    } else {
+                        0.0
+                    };
+                    let base = lerp_rgb(
+                        [24, 20, 42],
+                        self.final_rgb[idx],
+                        (0.45 + 0.55 * bright_scale.min(1.0)).clamp(0.0, 1.0),
+                    );
+                    let shaded = lerp_rgb(base, [24, 20, 42], rim_shade);
+                    let final_c = lerp_rgb(shaded, [255, 252, 240], bulge_gloss.clamp(0.0, 0.65));
+                    let c = rgb_color(final_c);
+                    let target = Some(Some(c));
+                    if self.text_state[idx] != target {
+                        self.text_state[idx] = target;
+                        text_actions.push(TextAction::ShowColor(idx, c));
                     }
                 }
             } else {
-                // Full-size, oversized bulge, and elastic bounce mode:
-                // Inverse radial barrel-bulge mapping for solid, gap-free balloon inflation!
-                for row in min_row..=max_row {
-                    for col in min_col..=max_col {
-                        if out_idx >= self.pool_len {
-                            break;
+                // Hide real text while the scaled/bulged rasterized logo animates.
+                for idx in 0..self.text_state.len() {
+                    if self.text_state[idx].is_some() {
+                        self.text_state[idx] = None;
+                        text_actions.push(TextAction::Hide(idx));
+                    }
+                }
+
+                let eff_max_x = sx * (1.0 + bulge_k.max(0.0) * 0.65);
+                let eff_max_y = sy * (1.0 + bulge_k.max(0.0) * 0.65);
+
+                let min_col = ((self.cx - self.hw * eff_max_x - 1.0).floor() as i64)
+                    .max(self.canvas.left);
+                let max_col = ((self.cx + self.hw * eff_max_x + 1.0).ceil() as i64)
+                    .min(self.canvas.right);
+                let min_row = ((self.cy - self.hh * eff_max_y - 1.0).floor() as i64)
+                    .max(self.canvas.bottom);
+                let max_row = ((self.cy + self.hh * eff_max_y + 1.0).ceil() as i64)
+                    .min(self.canvas.top);
+
+                let mut out_idx = 0usize;
+
+                if sx < 0.88 && sy < 0.88 {
+                    // Downsampling mode (miniature -> growing logo):
+                    // Area-sample each target cell's source footprint so tiny scales stay crisp & readable.
+                    let inv_x = 1.0 / sx.max(0.08);
+                    let inv_y = 1.0 / sy.max(0.08);
+                    for row in min_row..=max_row {
+                        for col in min_col..=max_col {
+                            if out_idx >= self.pool_len {
+                                break;
+                            }
+                            let src_cx = self.cx + (col as f64 - self.cx) * inv_x;
+                            let src_cy = self.cy + (row as f64 - self.cy) * inv_y;
+                            let half_fx = (inv_x * 0.5).max(0.5);
+                            let half_fy = (inv_y * 0.5).max(0.5);
+
+                            let x0 = (src_cx - half_fx).floor() as i64 - self.text_left;
+                            let x1 = (src_cx + half_fx).ceil() as i64 - self.text_left;
+                            let y0 = (src_cy - half_fy).floor() as i64 - self.text_bottom;
+                            let y1 = (src_cy + half_fy).ceil() as i64 - self.text_bottom;
+
+                            let mut sr = 0u64;
+                            let mut sg = 0u64;
+                            let mut sb = 0u64;
+                            let mut hits = 0u64;
+                            let mut total = 0u64;
+                            let mut top_hits = 0u64;
+                            let mut bot_hits = 0u64;
+                            let mid_y = (y0 + y1) / 2;
+
+                            for gy in y0..=y1 {
+                                for gx in x0..=x1 {
+                                    total += 1;
+                                    if let Some(rgb) = self.sample_src(gx, gy) {
+                                        sr += rgb[0] as u64;
+                                        sg += rgb[1] as u64;
+                                        sb += rgb[2] as u64;
+                                        hits += 1;
+                                        if gy >= mid_y {
+                                            top_hits += 1;
+                                        } else {
+                                            bot_hits += 1;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if hits == 0 {
+                                continue;
+                            }
+                            let density = hits as f64 / total.max(1) as f64;
+                            let threshold = if sx < 0.30 { 0.14 } else { 0.22 };
+                            if density < threshold {
+                                continue;
+                            }
+                            let avg = [(sr / hits) as u8, (sg / hits) as u8, (sb / hits) as u8];
+                            // Gentle warm glow when very small so the tiny logo pops cleanly.
+                            let tiny_boost = ((0.35 - sx) / 0.25).clamp(0.0, 1.0) * 0.25;
+                            let lit = lerp_rgb(avg, [255, 255, 255], tiny_boost);
+                            let sym = if density > 0.52 {
+                                "█"
+                            } else if top_hits > bot_hits * 2 {
+                                "▀"
+                            } else if bot_hits > top_hits * 2 {
+                                "▄"
+                            } else if density > 0.32 {
+                                "▓"
+                            } else {
+                                "▒"
+                            };
+
+                            self.overlay[out_idx] = OverlayCell {
+                                coord: Coord::new(col, row),
+                                sym,
+                                fg: rgb_color(lit),
+                                visible: true,
+                            };
+                            out_idx += 1;
                         }
-                        let dx = (col as f64 - self.cx) / (self.hw * sx);
-                        let dy = (row as f64 - self.cy) / (self.hh * sy);
-                        let r2 = (dx * dx + dy * dy).min(2.6);
+                    }
+                } else {
+                    // Full-size, oversized bulge, and elastic bounce mode:
+                    // Inverse radial barrel-bulge mapping for solid, gap-free balloon inflation!
+                    for row in min_row..=max_row {
+                        for col in min_col..=max_col {
+                            if out_idx >= self.pool_len {
+                                break;
+                            }
+                            let dx = (col as f64 - self.cx) / (self.hw * sx);
+                            let dy = (row as f64 - self.cy) / (self.hh * sy);
+                            let r2 = (dx * dx + dy * dy).min(2.6);
 
-                        // Barrel distortion: positive bulge_k puffs the center outward roundly,
-                        // negative bulge_k pinches gently during the elastic undershoot bounce.
-                        let radial_profile = (1.0 - 0.38 * r2).max(0.0);
-                        let warp = if bulge_k >= 0.0 {
-                            1.0 / (1.0 + bulge_k * 0.62 * radial_profile)
-                        } else {
-                            1.0 + (-bulge_k) * 0.40 * radial_profile
-                        };
+                            // Barrel distortion: positive bulge_k puffs the center outward roundly,
+                            // negative bulge_k pinches gently during the elastic undershoot bounce.
+                            let radial_profile = (1.0 - 0.38 * r2).max(0.0);
+                            let warp = if bulge_k >= 0.0 {
+                                1.0 / (1.0 + bulge_k * 0.62 * radial_profile)
+                            } else {
+                                1.0 + (-bulge_k) * 0.40 * radial_profile
+                            };
 
-                        let src_x = (self.cx + dx * warp * self.hw).round() as i64 - self.text_left;
-                        let src_y = (self.cy + dy * warp * self.hh).round() as i64 - self.text_bottom;
+                            let src_x = (self.cx + dx * warp * self.hw).round() as i64 - self.text_left;
+                            let src_y = (self.cy + dy * warp * self.hh).round() as i64 - self.text_bottom;
 
-                        let Some(base_rgb) = self.sample_src(src_x, src_y) else {
-                            continue;
-                        };
+                            let Some(base_rgb) = self.sample_src(src_x, src_y) else {
+                                continue;
+                            };
 
-                        // Glossy taut specular sheen across the puffed center at peak bulge!
-                        let bulge_gloss = sheen * (1.0 - 0.55 * r2).clamp(0.0, 1.0);
-                        // Slight rim darkening on the outer stretched edge for 3D balloon depth.
-                        let rim_shade = if bulge_k > 0.05 {
-                            ((r2 - 0.55).max(0.0) * 0.25 * bulge_k).clamp(0.0, 0.25)
-                        } else {
-                            0.0
-                        };
-                        let shaded = lerp_rgb(base_rgb, [24, 20, 42], rim_shade);
-                        let final_c = lerp_rgb(shaded, [255, 252, 240], bulge_gloss);
+                            // Glossy taut specular sheen across the puffed center at peak bulge!
+                            let bulge_gloss = sheen * (1.0 - 0.55 * r2).clamp(0.0, 1.0);
+                            // Slight rim darkening on the outer stretched edge for 3D balloon depth.
+                            let rim_shade = if bulge_k > 0.05 {
+                                ((r2 - 0.55).max(0.0) * 0.25 * bulge_k).clamp(0.0, 0.25)
+                            } else {
+                                0.0
+                            };
+                            let shaded = lerp_rgb(base_rgb, [24, 20, 42], rim_shade);
+                            let final_c = lerp_rgb(shaded, [255, 252, 240], bulge_gloss);
 
-                        self.overlay[out_idx] = OverlayCell {
-                            coord: Coord::new(col, row),
-                            sym: "█",
-                            fg: rgb_color(final_c),
-                            visible: true,
-                        };
-                        out_idx += 1;
+                            self.overlay[out_idx] = OverlayCell {
+                                coord: Coord::new(col, row),
+                                sym: "█",
+                                fg: rgb_color(final_c),
+                                visible: true,
+                            };
+                            out_idx += 1;
+                        }
                     }
                 }
             }
