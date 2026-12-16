@@ -3,6 +3,7 @@
 
 pub mod anvil;
 pub mod aquarium;
+pub mod aurora;
 pub mod beams;
 pub mod binarypath;
 pub mod blackhole;
@@ -14,11 +15,13 @@ pub mod bulge;
 pub mod burn;
 pub mod candle;
 pub mod circles;
+pub mod clockwork;
 pub mod colorshift;
 pub mod constellation;
 pub mod crumble;
 pub mod darkfountain;
 pub mod decrypt;
+pub mod dna;
 pub mod domino;
 pub mod duel;
 pub mod dvd;
@@ -34,18 +37,24 @@ pub mod laseretch;
 pub mod magnet;
 pub mod mario;
 pub mod matrix;
+pub mod meteor;
 pub mod middleout;
+pub mod minecraft;
 pub mod mushroom;
 pub mod neon;
 pub mod orbittingvolley;
 pub mod origami;
 pub mod oscilloscope;
 pub mod overflow;
+pub mod pacman;
 pub mod piano;
+pub mod pinball;
 pub mod pixelate;
+pub mod portal;
 pub mod pour;
 pub mod print;
 pub mod prophecy;
+pub mod radar;
 pub mod rain;
 pub mod randomsequence;
 pub mod rings;
@@ -55,6 +64,7 @@ pub mod shatter;
 pub mod slice;
 pub mod slide;
 pub mod smoke;
+pub mod snake;
 pub mod soda;
 pub mod sort;
 pub mod spotlights;
@@ -89,16 +99,26 @@ pub fn build(command: &EffectCommand) -> Option<Box<dyn Effect>> {
     match command {
         EffectCommand::Anvil(config) => Some(Box::new(anvil::Anvil::new(config.clone()))),
         EffectCommand::Aquarium(config) => Some(Box::new(aquarium::Aquarium::new(config.clone()))),
+        EffectCommand::Aurora(config) => Some(Box::new(aurora::Aurora::new(config.clone()))),
         EffectCommand::Boot(config) => Some(Box::new(boot::Boot::new(config.clone()))),
+        EffectCommand::Clockwork(config) => Some(Box::new(clockwork::Clockwork::new(config.clone()))),
         EffectCommand::Constellation(config) => Some(Box::new(constellation::Constellation::new(config.clone()))),
         EffectCommand::Decrypt(config) => Some(Box::new(decrypt::Decrypt::new(config.clone()))),
+        EffectCommand::Dna(config) => Some(Box::new(dna::Dna::new(config.clone()))),
         EffectCommand::Domino(config) => Some(Box::new(domino::Domino::new(config.clone()))),
         EffectCommand::Duel(config) => Some(Box::new(duel::Duel::new(config.clone()))),
         EffectCommand::Dvd(config) => Some(Box::new(dvd::Dvd::new(config.clone()))),
         EffectCommand::Eclipse(config) => Some(Box::new(eclipse::Eclipse::new(config.clone()))),
         EffectCommand::Magnet(config) => Some(Box::new(magnet::Magnet::new(config.clone()))),
+        EffectCommand::Meteor(config) => Some(Box::new(meteor::Meteor::new(config.clone()))),
+        EffectCommand::Minecraft(config) => Some(Box::new(minecraft::Minecraft::new(config.clone()))),
         EffectCommand::Origami(config) => Some(Box::new(origami::Origami::new(config.clone()))),
         EffectCommand::Oscilloscope(config) => Some(Box::new(oscilloscope::Oscilloscope::new(config.clone()))),
+        EffectCommand::Pacman(config) => Some(Box::new(pacman::Pacman::new(config.clone()))),
+        EffectCommand::Pinball(config) => Some(Box::new(pinball::Pinball::new(config.clone()))),
+        EffectCommand::Portal(config) => Some(Box::new(portal::Portal::new(config.clone()))),
+        EffectCommand::Radar(config) => Some(Box::new(radar::Radar::new(config.clone()))),
+        EffectCommand::Snake(config) => Some(Box::new(snake::Snake::new(config.clone()))),
         EffectCommand::Tetris(config) => Some(Box::new(tetris::Tetris::new(config.clone()))),
         EffectCommand::Tornado(config) => Some(Box::new(tornado::Tornado::new(config.clone()))),
         EffectCommand::Train(config) => Some(Box::new(train::Train::new(config.clone()))),
