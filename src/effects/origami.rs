@@ -152,11 +152,11 @@ impl OrigamiPlan {
         let hh = ((canvas.text_top - canvas.text_bottom + 1) as f64 * 0.5 + 2.0).max(3.0);
         let show_paper = canvas.height >= 10 && canvas.width >= 20;
 
-        let unfold_x_end = 1.40;
-        let unfold_y_end = 2.75;
-        let unfold_diag_end = 4.20;
-        let lock_sec = 5.15;
-        let total_sec = 6.45;
+        let (unfold_x_end, unfold_y_end, unfold_diag_end, lock_sec, total_sec) = if show_paper {
+            (1.40, 2.75, 4.20, 5.15, 6.45)
+        } else {
+            (0.55, 1.05, 1.55, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_paper { 1400 } else { 0 };
@@ -311,7 +311,7 @@ impl OrigamiPlan {
         // ------------------------------------------------------------------
         // 2. Logo unfolds cleanly along the geometric origami hinges!
         // ------------------------------------------------------------------
-        if t < self.unfold_x_end * 0.65 {
+        if self.show_paper && t < self.unfold_x_end * 0.65 {
             for idx in 0..self.coords.len() {
                 if self.text_state[idx].is_some() {
                     self.text_state[idx] = None;

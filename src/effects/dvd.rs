@@ -188,20 +188,35 @@ impl DvdPlan {
         let max_y = (canvas.height - box_h).max(2) as f64;
 
         // Solve backwards from exact corner hit (3*max_x, 4*max_y) at hit_sec = 5.05s!
-        let hit_sec = 5.05;
-        let lock_sec = 6.45;
-        let total_sec = 7.75;
+        // When canvas is too small for the DVD box, skip the bounce wait and launch into the burst.
+        let (hit_sec, lock_sec, total_sec) = if show_dvd {
+            (5.05, 6.45, 7.75)
+        } else {
+            (0.0, 1.35, 2.55)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         // Give ~3.2x horizontal bounces and ~4.3x vertical bounces at classic 45-degree speed
-        let vx = (max_x * 2.55) / hit_sec;
-        let vy = (max_y * 3.45) / hit_sec;
-        let target_ux = 3.0 * max_x; // tri_bounce = max_x (exact right wall)
-        let target_uy = 4.0 * max_y; // tri_bounce = 0.0   (exact bottom wall)
-        let x0 = target_ux - vx * hit_sec;
-        let y0 = target_uy - vy * hit_sec;
-        let corner_x = canvas.left as f64 + max_x + box_w as f64 * 0.5;
-        let corner_y = canvas.bottom as f64 + 1.0;
+        let (vx, vy, x0, y0, corner_x, corner_y) = if show_dvd {
+            let vx = (max_x * 2.55) / hit_sec;
+            let vy = (max_y * 3.45) / hit_sec;
+            let target_ux = 3.0 * max_x; // tri_bounce = max_x (exact right wall)
+            let target_uy = 4.0 * max_y; // tri_bounce = 0.0   (exact bottom wall)
+            let x0 = target_ux - vx * hit_sec;
+            let y0 = target_uy - vy * hit_sec;
+            let corner_x = canvas.left as f64 + max_x + box_w as f64 * 0.5;
+            let corner_y = canvas.bottom as f64 + 1.0;
+            (vx, vy, x0, y0, corner_x, corner_y)
+        } else {
+            (
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                canvas.right as f64,
+                canvas.bottom as f64,
+            )
+        };
 
         let mut confetti = Vec::with_capacity(64);
         let syms = ["*", "+", "◆", "▓", "░", "'"];

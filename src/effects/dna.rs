@@ -144,16 +144,23 @@ impl DnaPlan {
             .collect();
 
         let show_helix = canvas.height >= 10 && canvas.width >= 24;
-        let unwind_start_sec = 3.20;
-        let lock_sec = 5.45;
-        let total_sec = 6.75;
+        let (unwind_start_sec, lock_sec, total_sec) = if show_helix {
+            (3.20, 5.45, 6.75)
+        } else {
+            (0.0, 1.55, 2.75)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let text_w = (canvas.text_right - canvas.text_left).max(1) as f64;
         let mut char_reveal = Vec::with_capacity(n);
         for &home in coords {
             let frac = ((home.column - canvas.text_left) as f64 / text_w).clamp(0.0, 1.0);
-            char_reveal.push(unwind_start_sec + frac * 1.45 + (rng.random() - 0.5) * 0.08);
+            let rev = if show_helix {
+                unwind_start_sec + frac * 1.45 + (rng.random() - 0.5) * 0.08
+            } else {
+                frac * 0.85
+            };
+            char_reveal.push(rev);
         }
 
         let mut motes = Vec::new();

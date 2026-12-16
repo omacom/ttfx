@@ -204,9 +204,11 @@ impl ClockworkPlan {
             });
         }
 
-        let reveal_start_sec = 2.85;
-        let lock_sec = 5.35;
-        let total_sec = 6.65;
+        let (reveal_start_sec, lock_sec, total_sec) = if show_gears {
+            (2.85, 5.35, 6.65)
+        } else {
+            (0.0, 1.45, 2.65)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_gears { 1600 } else { 0 };
@@ -339,16 +341,30 @@ impl ClockworkPlan {
                 .clamp(0.0, 1.0);
             let cx = (self.canvas.text_left + self.canvas.text_right) as f64 * 0.5;
             let max_dx = ((self.canvas.text_right - self.canvas.text_left) as f64 * 0.55).max(1.0);
+            let min_dn = if self.show_gears {
+                0.0
+            } else {
+                self.coords
+                    .iter()
+                    .map(|c| ((c.column as f64 - cx).abs() / max_dx).clamp(0.0, 1.0))
+                    .fold(f64::INFINITY, f64::min)
+                    .min(1.0)
+            };
+            let reach = if self.show_gears {
+                u * 1.25
+            } else {
+                min_dn + u * (1.25 - min_dn).max(0.25)
+            };
             for (idx, &home) in self.coords.iter().enumerate() {
                 let dn = ((home.column as f64 - cx).abs() / max_dx).clamp(0.0, 1.0);
-                if u * 1.25 < dn {
+                if reach < dn {
                     if self.text_state[idx].is_some() {
                         self.text_state[idx] = None;
                         text_actions.push(TextAction::Hide(idx));
                     }
                     continue;
                 }
-                let local = ((u * 1.25 - dn) / 0.35).clamp(0.0, 1.0);
+                let local = ((reach - dn) / 0.35).clamp(0.0, 1.0);
                 let brass = lerp_rgb([255, 224, 112], self.final_rgb[idx], local);
                 let c = rgb_color(brass);
                 let target = Some(Some(c));

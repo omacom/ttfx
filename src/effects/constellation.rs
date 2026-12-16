@@ -245,10 +245,11 @@ impl ConstellationPlan {
             }
         }
 
-        let shoot_start_sec = 3.70;
-        let shoot_end_sec = 4.95;
-        let lock_sec = 5.85;
-        let total_sec = 7.15;
+        let (shoot_start_sec, shoot_end_sec, lock_sec, total_sec) = if show_sky {
+            (3.70, 4.95, 5.85, 7.15)
+        } else {
+            (0.0, 1.25, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_sky { 950 } else { 0 };
@@ -315,7 +316,7 @@ impl ConstellationPlan {
             } else {
                 1.0
             };
-            let intro = (t / 0.65).clamp(0.0, 1.0);
+            let intro = 0.25 + 0.75 * (t / 0.65).clamp(0.0, 1.0);
 
             // Background starfield
             for st in &self.bg_stars {

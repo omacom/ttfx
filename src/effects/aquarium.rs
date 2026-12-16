@@ -173,9 +173,11 @@ impl AquariumPlan {
             .collect();
 
         let show_tank = canvas.height >= 12 && canvas.width >= 26;
-        let dissolve_sec = 4.55;
-        let lock_sec = 5.65;
-        let total_sec = 6.95;
+        let (dissolve_sec, lock_sec, total_sec) = if show_tank {
+            (4.55, 5.65, 6.95)
+        } else {
+            (1.15, 1.85, 2.95)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let fish_colors: [[u8; 3]; 5] = [
@@ -221,17 +223,31 @@ impl AquariumPlan {
 
         // School of fish swimming from left & right in fluid S-curves into the logo coordinates!
         let mut swimmers = Vec::with_capacity(n);
+        let min_y = (canvas.bottom as f64 + 2.0).min(canvas.top as f64);
+        let max_y = (canvas.top as f64 - 1.0).max(min_y);
         for (i, &home) in coords.iter().enumerate() {
             let from_left = i % 2 == 0;
-            let sx = if from_left {
-                canvas.left as f64 - 4.0 - rng.random() * 14.0
+            let sx = if show_tank {
+                if from_left {
+                    canvas.left as f64 - 4.0 - rng.random() * 14.0
+                } else {
+                    canvas.right as f64 + 4.0 + rng.random() * 14.0
+                }
+            } else if from_left {
+                canvas.left as f64
             } else {
-                canvas.right as f64 + 4.0 + rng.random() * 14.0
+                canvas.right as f64
             };
-            let sy = (home.row as f64 + (rng.random() - 0.5) * 8.0)
-                .clamp(canvas.bottom as f64 + 2.0, canvas.top as f64 - 1.0);
-            let swim_start = 0.85 + rng.random() * 1.45;
-            let swim_dur = 1.65 + rng.random() * 0.55;
+            let sy = if show_tank {
+                (home.row as f64 + (rng.random() - 0.5) * 8.0).clamp(min_y, max_y)
+            } else {
+                home.row as f64
+            };
+            let (swim_start, swim_dur) = if show_tank {
+                (0.85 + rng.random() * 1.45, 1.65 + rng.random() * 0.55)
+            } else {
+                (if i == 0 { 0.0 } else { rng.random() * 0.35 }, 0.75)
+            };
             swimmers.push(SchoolSwimmer {
                 start_x: sx,
                 start_y: sy,
@@ -312,9 +328,14 @@ impl AquariumPlan {
                 }
                 let u = ((t - sw.swim_start) / sw.swim_dur).clamp(0.0, 1.0);
                 let ease = 1.0 - (1.0 - u).powf(2.6);
-                let wiggle = (1.0 - ease) * (t * 7.5 + sw.phase).sin() * 2.2;
+                let wiggle = if self.show_tank || self.canvas.height > 3 {
+                    (1.0 - ease) * (t * 7.5 + sw.phase).sin() * 2.2
+                } else {
+                    0.0
+                };
                 let px = sw.start_x + (home.column as f64 - sw.start_x) * ease;
-                let py = sw.start_y + (home.row as f64 - sw.start_y) * ease + wiggle;
+                let py = (sw.start_y + (home.row as f64 - sw.start_y) * ease + wiggle)
+                    .clamp(self.canvas.bottom as f64, self.canvas.top as f64);
                 let coord = Coord::new(px.round() as i64, py.round() as i64);
                 if !self.canvas.coord_is_in_canvas(coord) {
                     if self.text_state[idx].is_some() {

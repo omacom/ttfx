@@ -158,11 +158,11 @@ impl OscilloscopePlan {
         let cx = (canvas.left + canvas.right) as f64 * 0.5;
         let cy = (canvas.bottom + canvas.top) as f64 * 0.5;
 
-        let lissajous_sec = 1.75;
-        let trace_start_sec = 3.35;
-        let trace_end_sec = 5.15;
-        let lock_sec = 5.95;
-        let total_sec = 7.25;
+        let (lissajous_sec, trace_start_sec, trace_end_sec, lock_sec, total_sec) = if show_crt {
+            (1.75, 3.35, 5.15, 5.95, 7.25)
+        } else {
+            (0.0, 0.0, 1.35, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_crt { 1200 } else { 0 };
@@ -299,7 +299,8 @@ impl OscilloscopePlan {
             let n = self.trace_order.len().max(1);
             let trace_u = ((t - self.trace_start_sec) / (self.trace_end_sec - self.trace_start_sec).max(0.1))
                 .clamp(0.0, 1.0);
-            let lit_count = (trace_u * n as f64).ceil() as usize;
+            let lit_count = ((trace_u * n as f64).ceil() as usize)
+                .max(if !self.show_crt { 1 } else { 0 });
             let cool_u = if t > self.trace_end_sec {
                 ((t - self.trace_end_sec) / (self.lock_sec - self.trace_end_sec).max(0.05))
                     .clamp(0.0, 1.0)

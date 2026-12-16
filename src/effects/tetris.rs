@@ -237,11 +237,11 @@ impl TetrisPlan {
             char_cluster.push(cid);
         }
 
-        let clear_sec = 1.85;
-        let logo_start_sec = 2.10;
-        let logo_done_sec = 5.45;
-        let lock_sec = 6.25;
-        let total_sec = 7.50;
+        let (clear_sec, logo_start_sec, logo_done_sec, lock_sec, total_sec) = if show_frame {
+            (1.85, 2.10, 5.45, 6.25, 7.50)
+        } else {
+            (0.0, 0.0, 1.45, 2.15, 3.25)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         // Sort clusters bottom-to-top (with gentle random horizontal shuffle within each row)
@@ -355,7 +355,11 @@ impl TetrisPlan {
             } else {
                 0.0
             };
-            let drop_h = (self.well_top - self.canvas.text_bottom + 4).max(8) as f64;
+            let drop_h = if self.show_frame {
+                (self.well_top - self.canvas.text_bottom + 4).max(8) as f64
+            } else {
+                (self.canvas.height - 1).clamp(0, 6) as f64
+            };
 
             for (idx, &home) in self.coords.iter().enumerate() {
                 let cl = self.clusters[self.char_cluster[idx]];

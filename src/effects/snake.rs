@@ -192,10 +192,11 @@ impl SnakePlan {
             }
         }
 
-        let coil_start_sec = 2.55;
-        let coil_end_sec = 4.95;
-        let lock_sec = 5.85;
-        let total_sec = 7.15;
+        let (coil_start_sec, coil_end_sec, lock_sec, total_sec) = if show_arena {
+            (2.55, 4.95, 5.85, 7.15)
+        } else {
+            (0.0, 1.35, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_arena {
@@ -322,7 +323,8 @@ impl SnakePlan {
             let n = self.coil_order.len().max(1);
             let u = ((t - self.coil_start_sec) / (self.coil_end_sec - self.coil_start_sec).max(0.1))
                 .clamp(0.0, 1.0);
-            let shown = (u * n as f64).ceil() as usize;
+            let shown = ((u * n as f64).ceil() as usize)
+                .max(if !self.show_arena { 1 } else { 0 });
             let flash_u = if t > self.coil_end_sec {
                 ((t - self.coil_end_sec) / (self.lock_sec - self.coil_end_sec).max(0.05))
                     .clamp(0.0, 1.0)

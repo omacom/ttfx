@@ -755,3 +755,206 @@ fn glitch_montage_clips_preserve_upper_rows_on_80x24_input() {
         "glitch diverged between reference and fx engines on 80x24 input"
     );
 }
+
+#[test]
+fn default_canvas_no_crash_or_blank_scenes_for_new_24_effects() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    for effect in [
+        "anvil",
+        "aquarium",
+        "aurora",
+        "boot",
+        "clockwork",
+        "constellation",
+        "dna",
+        "domino",
+        "dvd",
+        "eclipse",
+        "magnet",
+        "meteor",
+        "minecraft",
+        "origami",
+        "oscilloscope",
+        "pacman",
+        "pinball",
+        "portal",
+        "radar",
+        "snake",
+        "tetris",
+        "tornado",
+        "train",
+        "vinyl",
+    ] {
+        for input in ["HELLO", SAMPLE_LOGO] {
+            let mut outs = Vec::new();
+            for fx_env in ["0", "force"] {
+                let mut child = Command::new(bin)
+                    .env("TTFX_FX", fx_env)
+                    .args([
+                        "--parity-dump",
+                        "--seed",
+                        "7",
+                        "--frame-rate",
+                        "12",
+                        "--canvas-width",
+                        "-1",
+                        "--canvas-height",
+                        "-1",
+                        "--ignore-terminal-dimensions",
+                        effect,
+                    ])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                child
+                    .stdin
+                    .as_mut()
+                    .unwrap()
+                    .write_all(input.as_bytes())
+                    .unwrap();
+                let output = child.wait_with_output().unwrap();
+                assert!(
+                    output.status.success(),
+                    "{effect} (TTFX_FX={fx_env}) failed on default canvas: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let frames = parse_frames(&output.stdout);
+                assert!(!frames.is_empty(), "{effect} produced zero frames");
+                let blank_frames = frames
+                    .iter()
+                    .filter(|f| strip_ansi(f).trim().is_empty())
+                    .count();
+                assert_eq!(
+                    blank_frames, 0,
+                    "{effect} (TTFX_FX={fx_env}) produced {blank_frames}/{} blank frames on default canvas",
+                    frames.len()
+                );
+                let last_plain = strip_ansi(frames.last().unwrap());
+                for line in input.lines() {
+                    let trimmed = line.trim();
+                    assert!(
+                        last_plain.contains(trimmed),
+                        "{effect} (TTFX_FX={fx_env}) final frame missing {trimmed:?}"
+                    );
+                }
+                outs.push(output.stdout);
+            }
+            assert!(
+                outs[0] == outs[1],
+                "{effect} diverged between reference and fx engines on default canvas"
+            );
+        }
+    }
+}
+
+#[test]
+fn minecraft_preserves_upper_wall_rows_on_large_80x50_input() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    let row = "#".repeat(80);
+    let large_input = std::iter::repeat_n(row.as_str(), 50)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut outs = Vec::new();
+    for fx_env in ["0", "force"] {
+        let mut child = Command::new(bin)
+            .env("TTFX_FX", fx_env)
+            .args([
+                "--parity-dump",
+                "--seed",
+                "9",
+                "--frame-rate",
+                "10",
+                "--canvas-width",
+                "80",
+                "--canvas-height",
+                "50",
+                "--ignore-terminal-dimensions",
+                "minecraft",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(large_input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "minecraft (TTFX_FX={fx_env}) failed on 80x50 input: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let frames = parse_frames(&output.stdout);
+        // Frame 0 is the intact opening stone wall before mining begins.
+        let plain = strip_ansi(&frames[0]);
+        let top_non_space = plain
+            .lines()
+            .next()
+            .map(|l| l.chars().filter(|c| !c.is_whitespace()).count())
+            .unwrap_or(0);
+        assert!(
+            top_non_space >= 75,
+            "minecraft (TTFX_FX={fx_env}) dropped upper wall rows on 80x50 frame 0 (top row had {top_non_space} cells)"
+        );
+        outs.push(output.stdout);
+    }
+    assert!(
+        outs[0] == outs[1],
+        "minecraft diverged between reference and fx engines on 80x50 input"
+    );
+}
+
+#[test]
+fn pinball_head_stays_visible_over_trail_during_opening_launch() {
+    let bin = env!("CARGO_BIN_EXE_ttfx");
+    let mut outs = Vec::new();
+    for fx_env in ["0", "force"] {
+        let mut child = Command::new(bin)
+            .env("TTFX_FX", fx_env)
+            .args([
+                "--parity-dump",
+                "--seed",
+                "5",
+                "--frame-rate",
+                "20",
+                "--canvas-width",
+                "30",
+                "--canvas-height",
+                "12",
+                "--ignore-terminal-dimensions",
+                "pinball",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(b"HI").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "pinball (TTFX_FX={fx_env}) failed on 30x12 canvas: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let frames = parse_frames(&output.stdout);
+        // Opening plunger launch is 0.00..0.55s -> frames 0..11 at 20fps.
+        for (i, frame) in frames.iter().take(11).enumerate() {
+            assert!(
+                frame.contains("38;2;255;255;255mO"),
+                "pinball (TTFX_FX={fx_env}) trail overwrote white ball head 'O' on launch frame {i}"
+            );
+        }
+        outs.push(output.stdout);
+    }
+    assert!(
+        outs[0] == outs[1],
+        "pinball diverged between reference and fx engines on 30x12 canvas"
+    );
+}

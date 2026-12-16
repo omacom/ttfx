@@ -161,18 +161,24 @@ impl PortalPlan {
         let orange_x = (canvas.right - 4) as f64;
         let orange_y = (cy + 2.0).min(canvas.top as f64 - 3.0);
 
-        let close_start_sec = 4.55;
-        let lock_sec = 5.35;
-        let total_sec = 6.65;
+        let (close_start_sec, lock_sec, total_sec) = if show_portals {
+            (4.55, 5.35, 6.65)
+        } else {
+            (1.25, 1.95, 3.05)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let text_w = (canvas.text_right - canvas.text_left + 1).max(1) as f64;
         let mut flung = Vec::with_capacity(n);
         for &home in coords {
             let xn = (home.column - canvas.text_left) as f64 / text_w;
-            let drop_start = 0.55 + xn * 1.95 + rng.random() * 0.25;
-            let warp_sec = drop_start + 0.55;
-            let land_sec = warp_sec + 1.15;
+            let (drop_start, warp_sec, land_sec) = if show_portals {
+                let d = 0.55 + xn * 1.95 + rng.random() * 0.25;
+                (d, d + 0.55, d + 1.70)
+            } else {
+                let d = xn * 0.55;
+                (d, d + 0.25, d + 0.90)
+            };
             flung.push(FlungChar {
                 drop_start,
                 warp_sec,

@@ -152,11 +152,22 @@ impl MinecraftPlan {
             })
             .collect();
 
-        let show_mine = canvas.height >= 10 && canvas.width >= 24;
-        let mine_start_sec = 0.45;
-        let mine_end_sec = 4.35;
-        let lock_sec = 5.45;
-        let total_sec = 6.75;
+        const MAX_MINE_POOL: usize = 16_384;
+        let canvas_area =
+            (canvas.width.max(1) as usize).saturating_mul(canvas.height.max(1) as usize);
+        let x0 = (canvas.text_left - 2).max(canvas.left);
+        let x1 = (canvas.text_right + 2).min(canvas.right);
+        let y0 = (canvas.text_bottom - 1).max(canvas.bottom);
+        let y1 = (canvas.text_top + 1).min(canvas.top);
+        let wall_cells = ((x1 - x0 + 1).max(0) as usize).saturating_mul((y1 - y0 + 1).max(0) as usize);
+        let needed_pool = wall_cells.saturating_add(180).min(canvas_area);
+
+        let show_mine = canvas.height >= 10 && canvas.width >= 24 && needed_pool <= MAX_MINE_POOL;
+        let (mine_start_sec, mine_end_sec, lock_sec, total_sec) = if show_mine {
+            (0.45, 4.35, 5.45, 6.75)
+        } else {
+            (0.0, 1.35, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let text_w = (canvas.text_right - canvas.text_left + 1).max(1) as f64;
@@ -178,10 +189,6 @@ impl MinecraftPlan {
         // Cobblestone & dirt wall covering the logo region that gets chipped away by the pickaxe!
         let mut stones = Vec::new();
         if show_mine {
-            let x0 = (canvas.text_left - 2).max(canvas.left);
-            let x1 = (canvas.text_right + 2).min(canvas.right);
-            let y0 = (canvas.text_bottom - 1).max(canvas.bottom);
-            let y1 = (canvas.text_top + 1).min(canvas.top);
             let coord_set: HashSet<Coord> = coords.iter().copied().collect();
             for row in y0..=y1 {
                 for col in x0..=x1 {
@@ -214,7 +221,11 @@ impl MinecraftPlan {
             }
         }
 
-        let pool_len = if show_mine { (stones.len() + 180).min(2200) } else { 0 };
+        let pool_len = if show_mine {
+            stones.len().saturating_add(180).min(canvas_area)
+        } else {
+            0
+        };
         let blank = OverlayCell {
             coord: Coord::new(canvas.left - 10, canvas.bottom - 10),
             sym: " ",

@@ -141,9 +141,11 @@ impl VinylPlan {
             .collect();
 
         let show_turntable = canvas.height >= 14 && canvas.width >= 36;
-        let morph_start_sec = 3.85;
-        let lock_sec = 5.35;
-        let total_sec = 6.75;
+        let (morph_start_sec, lock_sec, total_sec) = if show_turntable {
+            (3.85, 5.35, 6.75)
+        } else {
+            (0.0, 1.40, 2.60)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_turntable { 1500 } else { 0 };

@@ -153,9 +153,11 @@ impl MeteorPlan {
             .collect();
 
         let show_sky = canvas.height >= 10 && canvas.width >= 24;
-        let shower_end_sec = 4.45;
-        let lock_sec = 5.45;
-        let total_sec = 6.75;
+        let (shower_end_sec, lock_sec, total_sec) = if show_sky {
+            (4.45, 5.45, 6.75)
+        } else {
+            (1.35, 2.05, 3.15)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let mut meteors = Vec::new();
@@ -185,6 +187,7 @@ impl MeteorPlan {
         }
 
         // Each logo character ignites right when the closest meteor strikes near it!
+        let text_w_span = (canvas.text_right - canvas.text_left).max(1) as f64;
         let mut char_ignite = Vec::with_capacity(n);
         for &home in coords {
             let ig = meteors
@@ -195,7 +198,9 @@ impl MeteorPlan {
                     da.total_cmp(&db)
                 })
                 .map(|m| m.impact_sec)
-                .unwrap_or(1.5);
+                .unwrap_or_else(|| {
+                    ((home.column - canvas.text_left) as f64 / text_w_span).clamp(0.0, 1.0) * 0.95
+                });
             char_ignite.push(ig);
         }
 

@@ -202,9 +202,11 @@ impl PinballPlan {
             ];
         }
 
-        let jackpot_sec = 4.35;
-        let lock_sec = 5.55;
-        let total_sec = 6.85;
+        let (jackpot_sec, lock_sec, total_sec) = if show_table {
+            (4.35, 5.55, 6.85)
+        } else {
+            (0.0, 1.25, 2.40)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_table { 780 } else { 0 };
@@ -360,9 +362,9 @@ impl PinballPlan {
                 fx_map.insert(Coord::new(cx + 8 - k, ry), ("═", flip_c));
             }
 
-            // Blazing silver pinball with glowing comet motion trail!
+            // Blazing silver pinball with glowing comet motion trail (oldest first so head wins)!
             if t < self.jackpot_sec {
-                for step in 0..5 {
+                for step in (0..5).rev() {
                     let bt = (t - step as f64 * 0.035).max(0.0);
                     let (bx, by) = self.ball_pos(bt);
                     let c = Coord::new(bx.round() as i64, by.round() as i64);

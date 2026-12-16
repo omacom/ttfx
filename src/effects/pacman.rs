@@ -149,10 +149,11 @@ impl PacmanPlan {
         // 0.00..2.25s: Ghosts chase Pac-Man right-to-left across the neon maze
         // 2.25..4.35s: Pac-Man grabs Power Pellet! Reverses left-to-right chomping scared blue ghosts!
         // 4.35..5.65s: Maze walls glow and illuminate the full OMARCHY logo!
-        let pellet_sec = 2.25;
-        let reveal_start_sec = 4.35;
-        let lock_sec = 5.65;
-        let total_sec = 6.95;
+        let (pellet_sec, reveal_start_sec, lock_sec, total_sec) = if show_maze {
+            (2.25, 4.35, 5.65, 6.95)
+        } else {
+            (0.0, 0.0, 1.35, 2.55)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_maze {

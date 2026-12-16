@@ -170,10 +170,11 @@ impl EclipsePlan {
         //   2.35s .. 3.75s: TOTAL SOLAR ECLIPSE — dark moon + shimmering pearlescent corona & stars!
         //   3.75s .. 5.25s: DIAMOND-RING FLASH sweeps outward illuminating OMARCHY!
         //   5.25s .. 6.90s: crisp final logo hold
-        let totality_start = 2.35;
-        let diamond_sec = 3.75;
-        let lock_sec = 5.35;
-        let total_sec = 6.85;
+        let (totality_start, diamond_sec, lock_sec, total_sec) = if show_eclipse {
+            (2.35, 3.75, 5.35, 6.85)
+        } else {
+            (0.0, 0.0, 1.45, 2.65)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_eclipse { 1600 } else { 0 };
@@ -370,7 +371,20 @@ impl EclipsePlan {
             let u = ((t - self.diamond_sec) / (self.lock_sec - self.diamond_sec).max(0.1))
                 .clamp(0.0, 1.0);
             let max_dist = ((self.canvas.text_right - self.canvas.text_left) as f64 * 0.55).max(1.0);
-            let wave_r = u * max_dist * 1.35;
+            let min_d = if self.show_eclipse {
+                0.0
+            } else {
+                self.coords
+                    .iter()
+                    .map(|c| {
+                        let dx = (c.column as f64 - self.cx).abs();
+                        let dy = (c.row as f64 - self.cy).abs() * 1.8;
+                        (dx * dx + dy * dy).sqrt()
+                    })
+                    .fold(f64::INFINITY, f64::min)
+                    .min(max_dist * 1.35)
+            };
+            let wave_r = min_d + u * (max_dist * 1.35 - min_d).max(1.0) + if self.show_eclipse { 0.0 } else { 0.05 };
 
             for (idx, &home) in self.coords.iter().enumerate() {
                 let dx = (home.column as f64 - self.cx).abs();

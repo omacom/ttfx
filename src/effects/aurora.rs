@@ -160,9 +160,11 @@ impl AuroraPlan {
             .collect();
 
         let show_sky = canvas.height >= 12 && canvas.width >= 24;
-        let reveal_start_sec = 2.65;
-        let lock_sec = 5.35;
-        let total_sec = 6.65;
+        let (reveal_start_sec, lock_sec, total_sec) = if show_sky {
+            (2.65, 5.35, 6.65)
+        } else {
+            (0.0, 1.55, 2.75)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_sky {
@@ -304,7 +306,11 @@ impl AuroraPlan {
             for (idx, &home) in self.coords.iter().enumerate() {
                 let xn = (home.column - self.canvas.text_left) as f64 / text_w;
                 let yn = (home.row - self.canvas.text_bottom) as f64 / text_h;
-                let trig = xn * 0.55 + (1.0 - yn) * 0.20;
+                let trig = if self.show_sky {
+                    xn * 0.55 + (1.0 - yn) * 0.20
+                } else {
+                    xn * 0.55
+                };
                 if u < trig {
                     if self.text_state[idx].is_some() {
                         self.text_state[idx] = None;

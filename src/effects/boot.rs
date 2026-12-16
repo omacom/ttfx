@@ -175,9 +175,11 @@ impl BootPlan {
         // 2.25..3.75s: DRAMATIC 99% STALL with blinking spinner!
         // 3.75..4.10s: 100% READY flash!
         // 4.10..5.10s: bursts outward into crisp OMARCHY logo!
-        let burst_sec = 4.10;
-        let lock_sec = 5.10;
-        let total_sec = 6.50;
+        let (burst_sec, lock_sec, total_sec) = if show_boot {
+            (4.10, 5.10, 6.50)
+        } else {
+            (0.0, 1.15, 2.35)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
         let pool_len = if show_boot { 1100 } else { 0 };

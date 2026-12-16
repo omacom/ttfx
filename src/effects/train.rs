@@ -150,14 +150,19 @@ impl TrainPlan {
 
         // Locomotive starts just off left edge and pulls the entire wordmark across the screen,
         // uncoupling each character smoothly as it reaches its exact home column!
-        let exit_sec = 4.65;
-        let lock_sec = 5.45;
-        let total_sec = 6.75;
+        let (exit_sec, lock_sec, total_sec) = if show_train {
+            (4.65, 5.45, 6.75)
+        } else {
+            (1.55, 2.25, 3.35)
+        };
         let total_frames = ((total_sec * fps).round() as usize).max(48);
 
-        let start_train_x = canvas.left as f64 - 4.0;
-        let end_train_x = canvas.right as f64 + 18.0;
-        let train_speed = ((end_train_x - start_train_x).max(text_w + 20.0)) / exit_sec;
+        let (start_train_x, end_train_x) = if show_train {
+            (canvas.left as f64 - 4.0, canvas.right as f64 + 18.0)
+        } else {
+            (canvas.left as f64 + 15.0, canvas.right as f64 + 16.0)
+        };
+        let train_speed = ((end_train_x - start_train_x).max(text_w + 1.0)) / exit_sec;
 
         let pool_len = if show_train { 640 } else { 0 };
         let blank = OverlayCell {
