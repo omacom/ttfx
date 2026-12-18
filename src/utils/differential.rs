@@ -87,33 +87,43 @@ fn single_column(bytes: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
     };
-    if !text.contains('\x1b') {
-        return one_column(text);
-    }
-    let mut symbol = String::new();
-    let mut chars = text.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
-            if chars.next() != Some('[') {
-                return false;
+    // Generated visuals put SGR before the glyph and a reset after it.
+    // Measure that glyph in place; styles inside a grapheme need joined text.
+    let mut text = text.strip_suffix("\x1b[0m").unwrap_or(text);
+    let mut joined = String::new();
+    loop {
+        let Some(run) = skip_sgr(text) else {
+            return false;
+        };
+        let Some(end) = run.as_bytes().iter().position(|&b| b == 0x1b) else {
+            if joined.is_empty() {
+                return one_column(run);
             }
-            loop {
-                match chars.next() {
-                    Some('m') => break,
-                    Some(ch) if ch.is_ascii_digit() || ch == ';' || ch == ':' => {}
-                    _ => return false,
-                }
-            }
-        } else {
-            symbol.push(ch);
-        }
+            joined.push_str(run);
+            return one_column(&joined);
+        };
+        joined.push_str(&run[..end]);
+        text = &run[end..];
     }
-    one_column(&symbol)
+}
+
+fn skip_sgr(mut text: &str) -> Option<&str> {
+    while text.as_bytes().first() == Some(&0x1b) {
+        let params = text.strip_prefix("\x1b[")?;
+        let end = params
+            .bytes()
+            .position(|b| !matches!(b, b'0'..=b'9' | b';' | b':'))?;
+        text = params[end..].strip_prefix('m')?;
+    }
+    Some(text)
 }
 
 /// unicode-width counts a lone control character as one column, but a
 /// terminal moves the cursor for it instead of drawing a cell.
 fn one_column(symbol: &str) -> bool {
+    if let [byte] = symbol.as_bytes() {
+        return matches!(byte, b' '..=b'~');
+    }
     !symbol.chars().any(char::is_control) && UnicodeWidthStr::width(symbol) == 1
 }
 
@@ -162,6 +172,11 @@ mod tests {
         assert!(single_column(b"\x1b[38;2;1;2;3mX\x1b[0m"));
         assert!(single_column("█".as_bytes()));
         assert!(single_column("e\u{301}".as_bytes()));
+        assert!(single_column("\x1b[1m\x1b[31me\x1b[0m\u{301}".as_bytes()));
+        assert!(!single_column(b"a\x1b[31mb"));
+        assert!(!single_column(b"\x1b[31m\x1b[0m"));
+        assert!(!single_column(b"\x1b[3xmX"));
+        assert!(!single_column(b"\x1b[31mX\x1b["));
         assert!(!single_column("界".as_bytes()));
         assert!(!single_column(b"\x1b[2JX"));
         assert!(!single_column(b"\x08"));
