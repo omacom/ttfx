@@ -200,6 +200,9 @@ pub struct Render {
     dirty: Vec<u8>,
     /// A byte per row: some cell of it is dirty.
     row_dirty: Vec<u8>,
+    /// Row damage consumed by render_rows, in bottom-up grid order. The tty
+    /// writer can skip clean rows while the effect starts a fresh frame.
+    rendered_damage: Vec<u8>,
     /// log2(stride): a cell's row.
     stride_shift: u32,
     all_dirty: bool,
@@ -249,7 +252,8 @@ impl Render {
             bytes: vec![0; COPY_BLOCK],
             max_len: 1,
             dirty: vec![0; cells],
-            row_dirty: vec![0; height],
+            row_dirty: vec![1; height],
+            rendered_damage: vec![0; height],
             stride_shift: stride.trailing_zeros(),
             all_dirty: true,
             blocks,
@@ -753,7 +757,6 @@ impl Render {
             if !r.all_dirty && *r.row_dirty.at(row) == 0 {
                 continue;
             }
-            *r.row_dirty.at_mut(row) = 0;
             let base = row * r.stride;
             let dirty = &mut r.dirty[base..base + chunks * 64];
             let full = if r.all_dirty {
@@ -846,6 +849,8 @@ impl Render {
                 store(&mut current.bytes, keep, saved);
             }
         }
+        std::mem::swap(&mut r.rendered_damage, &mut r.row_dirty);
+        r.row_dirty.fill(0);
         r.all_dirty = false;
     }
 
@@ -859,10 +864,16 @@ impl Render {
         output: &'a mut crate::utils::differential::DifferentialOutput,
         prefix: &[u8],
     ) -> Option<&'a [u8]> {
-        output.frame(self.width, self.height, prefix, |row, col| {
-            let span = self.cell_span[(self.height - 1 - row) * self.stride + col];
-            &self.bytes[span.offset as usize..(span.offset + span.len) as usize]
-        })
+        output.frame_rows(
+            self.width,
+            self.height,
+            prefix,
+            |row| self.rendered_damage[self.height - 1 - row] != 0,
+            |row, col| {
+                let span = self.cell_span[(self.height - 1 - row) * self.stride + col];
+                &self.bytes[span.offset as usize..(span.offset + span.len) as usize]
+            },
+        )
     }
 
     /// The frame, top row first, between `prefix` and `suffix`, as iovec parts.

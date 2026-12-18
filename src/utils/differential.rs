@@ -4,8 +4,7 @@ use unicode_width::UnicodeWidthStr;
 
 #[derive(Default)]
 pub(crate) struct DifferentialOutput {
-    width: usize,
-    height: usize,
+    dimensions: Option<(usize, usize)>,
     cells: Vec<Vec<u8>>,
     output: Vec<u8>,
     unsupported: bool,
@@ -14,7 +13,7 @@ pub(crate) struct DifferentialOutput {
 impl DifferentialOutput {
     /// Forget what the terminal shows, so the next frame draws every cell.
     pub(crate) fn invalidate(&mut self) {
-        self.cells.iter_mut().for_each(Vec::clear);
+        self.dimensions = None;
     }
 
     pub(crate) fn frame<'a>(
@@ -22,20 +21,35 @@ impl DifferentialOutput {
         width: usize,
         height: usize,
         prefix: &[u8],
+        cell: impl FnMut(usize, usize) -> &'a [u8],
+    ) -> Option<&[u8]> {
+        self.frame_rows(width, height, prefix, |_| true, cell)
+    }
+
+    pub(crate) fn frame_rows<'a>(
+        &mut self,
+        width: usize,
+        height: usize,
+        prefix: &[u8],
+        changed_row: impl Fn(usize) -> bool,
         mut cell: impl FnMut(usize, usize) -> &'a [u8],
     ) -> Option<&[u8]> {
         if self.unsupported {
             return None;
         }
         self.output.clear();
-        if (self.width, self.height) != (width, height) {
-            self.cells = vec![Vec::new(); width.checked_mul(height)?];
-            self.width = width;
-            self.height = height;
+        let repaint = self.dimensions != Some((width, height));
+        if repaint {
+            self.cells.resize_with(width.checked_mul(height)?, Vec::new);
+            self.cells.iter_mut().for_each(Vec::clear);
+            self.dimensions = Some((width, height));
         }
         let mut cursor_row = 0;
         let mut cursor_end = 0;
         for row in 0..height {
+            if !repaint && !changed_row(row) {
+                continue;
+            }
             let mut col = 0;
             while col < width {
                 if self.cells[row * width + col] == cell(row, col) {
@@ -140,6 +154,53 @@ mod tests {
         assert_eq!(
             out.frame(3, 2, b"TOP", |_, _| b" ").unwrap(),
             b"TOP\x1b[2G \x1b[1B\x1b[3G "
+        );
+    }
+
+    #[test]
+    fn clean_rows_are_skipped_only_after_a_complete_paint() {
+        let mut out = DifferentialOutput::default();
+        let mut oracle = DifferentialOutput::default();
+        let blank = |_, _| b" " as &[u8];
+        assert_eq!(
+            out.frame_rows(4, 3, b"TOP", |_| false, blank),
+            oracle.frame(4, 3, b"TOP", blank),
+        );
+        assert_eq!(
+            out.frame_rows(4, 3, b"TOP", |_| false, |_, _| unreachable!()),
+            Some(&b""[..]),
+        );
+
+        let changed = |row, col| {
+            if (row, col) == (1, 1) {
+                b"X" as &[u8]
+            } else {
+                b" "
+            }
+        };
+        assert_eq!(
+            out.frame_rows(
+                4,
+                3,
+                b"TOP",
+                |row| row == 1,
+                |row, col| {
+                    // Restoring pending wrap also reads the bottom-right cell.
+                    assert!(row == 1 || (row, col) == (2, 3));
+                    changed(row, col)
+                }
+            ),
+            oracle.frame(4, 3, b"TOP", changed),
+        );
+        out.invalidate();
+        oracle.invalidate();
+        assert_eq!(
+            out.frame_rows(4, 3, b"TOP", |_| false, changed),
+            oracle.frame(4, 3, b"TOP", changed),
+        );
+        assert_eq!(
+            out.frame_rows(3, 4, b"TOP", |_| false, changed),
+            oracle.frame(3, 4, b"TOP", changed),
         );
     }
 
