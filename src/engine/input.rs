@@ -16,17 +16,29 @@ use crate::utils::geometry::Coord;
 use crate::utils::graphics::Color;
 
 /// Insertion-ordered Color -> count map (upstream: dict[Color, int]). Iteration
-/// order is behavior for get_input_colors; the population is small, linear scan.
+/// order is behavior for get_input_colors.
 #[derive(Debug, Default, Clone)]
 pub struct ColorFrequency(pub Vec<(Color, i64)>);
 
+// Look up counts by color identity while parsing; the public vector retains
+// first-seen order (including ties) and remains the source between parses.
+type ColorSlots = HashMap<u64, usize, FxBuild>;
+
 impl ColorFrequency {
-    fn increment(&mut self, color: &Color) {
-        if let Some(entry) = self.0.iter_mut().find(|(c, _)| c == color) {
-            entry.1 += 1;
-        } else {
-            self.0.push((*color, 1));
+    fn slots(&self) -> ColorSlots {
+        let mut slots = ColorSlots::default();
+        for (i, (color, _)) in self.0.iter().enumerate() {
+            slots.entry(color.color_arg.key()).or_insert(i);
         }
+        slots
+    }
+
+    fn increment(&mut self, color: Color, slots: &mut ColorSlots) {
+        let index = slots.entry(color.color_arg.key()).or_insert_with(|| {
+            self.0.push((color, 0));
+            self.0.len() - 1
+        });
+        self.0[*index].1 += 1;
     }
 }
 
@@ -117,6 +129,7 @@ impl<'a> Preprocessor<'a> {
         if !has_esc_or_cr(input_data.as_bytes()) {
             return self.preprocess_plain(input_data);
         }
+        let mut color_slots = self.input_colors_frequency.slots();
         let chars: Vec<char> = input_data.chars().collect();
         let mut screen: HashMap<(i64, i64), CharId, FxBuild> = HashMap::default();
         let mut state = ActiveState::default();
@@ -172,7 +185,7 @@ impl<'a> Preprocessor<'a> {
                     (chars[i], 1)
                 };
                 for _ in 0..count {
-                    let id = self.build_character(symbol, &state)?;
+                    let id = self.build_character(symbol, &state, &mut color_slots)?;
                     screen.insert((row, column), id);
                     max_row = max_row.max(row);
                     max_column = max_column.max(column);
@@ -182,9 +195,13 @@ impl<'a> Preprocessor<'a> {
             }
         }
 
-        self.screen_lines(max_row, max_column, &state, |row, column| {
-            screen.get(&(row, column)).copied()
-        })
+        self.screen_lines(
+            max_row,
+            max_column,
+            &state,
+            &mut color_slots,
+            |row, column| screen.get(&(row, column)).copied(),
+        )
     }
 
     /// preprocess for input without ESC or CR: every cell is written once,
@@ -192,6 +209,7 @@ impl<'a> Preprocessor<'a> {
     /// column order (no screen map), and no SGR state ever applies.
     fn preprocess_plain(&mut self, input_data: &str) -> Result<Vec<Vec<CharId>>, EngineError> {
         let state = ActiveState::default();
+        let mut color_slots = ColorSlots::default();
         let mut rows: Vec<Vec<CharId>> = vec![Vec::new()];
         let tab_width = self.config.tab_width;
         for c in input_data.chars() {
@@ -206,7 +224,7 @@ impl<'a> Preprocessor<'a> {
                 (c, 1)
             };
             for _ in 0..count {
-                let id = self.build_character(symbol, &state)?;
+                let id = self.build_character(symbol, &state, &mut color_slots)?;
                 row.push(id);
             }
         }
@@ -217,9 +235,13 @@ impl<'a> Preprocessor<'a> {
             .max()
             .unwrap_or(0)
             .max(0);
-        self.screen_lines(max_row, max_column, &state, |row, column| {
-            rows[row as usize].get(column as usize).copied()
-        })
+        self.screen_lines(
+            max_row,
+            max_column,
+            &state,
+            &mut color_slots,
+            |row, column| rows[row as usize].get(column as usize).copied(),
+        )
     }
 
     /// The screen's rows (0..=max_row, columns 0..=max_column): a written
@@ -230,6 +252,7 @@ impl<'a> Preprocessor<'a> {
         max_row: i64,
         max_column: i64,
         state: &ActiveState,
+        color_slots: &mut ColorSlots,
         written: impl Fn(i64, i64) -> Option<CharId>,
     ) -> Result<Vec<Vec<CharId>>, EngineError> {
         let empty_state = ActiveState::default();
@@ -239,7 +262,7 @@ impl<'a> Preprocessor<'a> {
             for screen_column in 0..=max_column {
                 let id = match written(screen_row, screen_column) {
                     Some(id) => id,
-                    None => self.build_character(' ', &empty_state)?,
+                    None => self.build_character(' ', &empty_state, color_slots)?,
                 };
                 line.push(id);
             }
@@ -258,7 +281,7 @@ impl<'a> Preprocessor<'a> {
 
         if characters.is_empty() {
             // Faithful: the fallback character carries the END-of-input active state.
-            let id = self.build_character(' ', state)?;
+            let id = self.build_character(' ', state, color_slots)?;
             characters.push(vec![id]);
         }
         Ok(characters)
@@ -271,6 +294,7 @@ impl<'a> Preprocessor<'a> {
         &mut self,
         symbol: char,
         state: &ActiveState,
+        color_slots: &mut ColorSlots,
     ) -> Result<CharId, EngineError> {
         let mut ch = InputChar {
             character_id: *self.next_character_id,
@@ -290,14 +314,14 @@ impl<'a> Preprocessor<'a> {
         if !state.fg_sequence.is_empty() {
             if let Some(color) = &state.fg_color {
                 fg_sequence = Some(state.fg_sequence.clone());
-                self.input_colors_frequency.increment(color);
+                self.input_colors_frequency.increment(*color, color_slots);
                 ch.fg = Some(*color);
             }
         }
         if !state.bg_sequence.is_empty() {
             if let Some(color) = &state.bg_color {
                 bg_sequence = Some(state.bg_sequence.clone());
-                self.input_colors_frequency.increment(color);
+                self.input_colors_frequency.increment(*color, color_slots);
                 ch.bg = Some(*color);
             }
         }
@@ -587,4 +611,32 @@ fn split_csi(sequence: &str) -> Option<(String, String, char)> {
         return None;
     }
     Some((params, intermediates, final_byte))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_keep_first_seen_order_across_parses_and_cursor_overwrites() {
+        let red = Color::from_xterm(1);
+        let blue = Color::from_xterm(4);
+        let rgb = Color::from_hex("FF0000").unwrap();
+        let mut counts = ColorFrequency(vec![(blue, 2)]);
+        let mut parser = Preprocessor {
+            arena: &mut Vec::new(),
+            sequences: &mut Vec::new(),
+            next_character_id: &mut 0,
+            input_colors_frequency: &mut counts,
+            config: &TerminalConfig::default(),
+        };
+        parser.preprocess("\x1b[31;44mA\rB").unwrap();
+        assert_eq!(parser.input_colors_frequency.0, [(blue, 4), (red, 2)]);
+        // A later error still leaves colors recorded for characters already built.
+        assert!(parser.preprocess("\x1b[38;2;255;0;0mC\x1b[38;2m").is_err());
+        assert_eq!(
+            parser.input_colors_frequency.0,
+            [(blue, 4), (red, 2), (rgb, 1)]
+        );
+    }
 }
