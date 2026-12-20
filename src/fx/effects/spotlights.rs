@@ -17,7 +17,7 @@
 //!   miss adjusts the pair and interns the visual;
 //! - a frame whose spotlights did not move is skipped.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::effects::spotlights::SpotlightsConfig;
 use crate::engine::animation::{Animation, ExistingColorHandling};
@@ -285,13 +285,15 @@ pub struct Spotlights {
     /// The last illumination's range and expand phase (its coordinates are
     /// `coords`), once there was one.
     lit_as: Option<(i64, bool)>,
+    /// Previous illumination's expanding state: (center, core2, range).
+    prev_expand: Option<(Coord, f64, i64)>,
     /// hypot(|dx|, 2 |dy|) by (|dy|, |dx|) below (height + 1, width + 1); 0:
     /// not computed yet.
     hyp: Vec<f64>,
     hyp_w: usize,
     pairs: Pairs,
-    /// (bright visual, factor bits) -> dimmed visual.
-    dimmed: Memo<u32>,
+    /// (pair, factor bits) -> packed adjusted rgb.
+    rgb_memo: Memo<u64>,
     /// The ellipse's max_y_offset by |column offset| for `yoff_range`.
     yoff: Vec<i64>,
     yoff_range: i64,
@@ -325,10 +327,11 @@ impl Spotlights {
             spotlights: Vec::new(),
             coords: Vec::new(),
             lit_as: None,
+            prev_expand: None,
             hyp: Vec::new(),
             hyp_w: 0,
             pairs: Pairs::default(),
-            dimmed: Memo::new(0),
+            rgb_memo: Memo::new(0),
             yoff: Vec::new(),
             yoff_range: -1,
             illuminate_range: 1,
@@ -423,32 +426,39 @@ impl Spotlights {
         }
     }
 
+    /// Memoized hypot(dx, 2 * dy) for non-negative integer offsets.
+    #[inline(always)]
+    fn hyp(&mut self, dx: usize, dy: usize) -> f64 {
+        if dx < self.hyp_w && dy <= self.height as usize {
+            let entry = self.hyp.at_mut(dy * self.hyp_w + dx);
+            if *entry == 0.0 {
+                *entry = f64::hypot(dx as f64, 2.0 * dy as f64);
+            }
+            *entry
+        } else {
+            f64::hypot(dx as f64, 2.0 * dy as f64)
+        }
+    }
+
     /// The smallest find_length_of_line(spotlight, input coordinate, true)
     /// over the live spotlights, folded from +inf with f64::min.
     #[inline]
     fn distance(&mut self, input: Coord) -> f64 {
         let mut min = f64::INFINITY;
-        for &c in &self.coords {
+        for i in 0..self.coords.len() {
+            let c = *self.coords.at(i);
             let dx = (input.column - c.column).unsigned_abs() as usize;
             let dy = (input.row - c.row).unsigned_abs() as usize;
-            let d = if dx < self.hyp_w && dy <= self.height as usize {
-                let entry = self.hyp.at_mut(dy * self.hyp_w + dx);
-                if *entry == 0.0 {
-                    *entry = f64::hypot(dx as f64, 2.0 * dy as f64);
-                }
-                *entry
-            } else {
-                f64::hypot(dx as f64, 2.0 * dy as f64)
-            };
+            let d = self.hyp(dx, dy);
             min = min.min(d);
         }
         min
     }
 
-    /// The visual of an illuminated character: its bright pair, dimmed past
-    /// the beam's edge by max(1 - (distance - edge) / falloff width, 0.2).
+    /// Single-spotlight visual of an illuminated character given its signed
+    /// offset `(dx, dy)` from the spotlight.
     #[inline(always)]
-    fn shine(&mut self, e: &mut Engine, n: u32, input: Coord) -> Visual {
+    fn shine_offset(&mut self, e: &mut Engine, n: u32, dx: i64, dy: i64) -> Visual {
         let rec = *self.recs.at(n);
         if self.expanding && rec.over.0 != NONE {
             return rec.over;
@@ -456,16 +466,12 @@ impl Spotlights {
         if rec.flags & FIXED != 0 {
             return rec.bright;
         }
-        let mut nearest = i64::MAX;
-        for &c in &self.coords {
-            let dx = input.column - c.column;
-            let dy = 2 * (input.row - c.row);
-            nearest = nearest.min(dx * dx + dy * dy);
-        }
-        if (nearest as f64) < self.core2 {
+        let dy2 = 2 * dy;
+        let d2 = dx * dx + dy2 * dy2;
+        if (d2 as f64) < self.core2 {
             return rec.bright;
         }
-        let distance = self.distance(input);
+        let distance = self.hyp(dx.unsigned_abs() as usize, dy.unsigned_abs() as usize);
         if distance <= self.edge {
             return rec.bright;
         }
@@ -481,27 +487,90 @@ impl Spotlights {
         visual
     }
 
-    /// Memoized by (bright visual, factor), else the pair adjusted and its
-    /// visual interned.
+    /// The visual of an illuminated character: its bright pair, dimmed past
+    /// the beam's edge by max(1 - (distance - edge) / falloff width, 0.2).
+    #[inline(always)]
+    fn shine(&mut self, e: &mut Engine, n: u32, input: Coord) -> Visual {
+        if self.coords.len() == 1 {
+            let c = *self.coords.at(0usize);
+            return self.shine_offset(e, n, input.column - c.column, input.row - c.row);
+        }
+        let rec = *self.recs.at(n);
+        if self.expanding && rec.over.0 != NONE {
+            return rec.over;
+        }
+        if rec.flags & FIXED != 0 {
+            return rec.bright;
+        }
+        let mut min_d2 = i64::MAX;
+        let mut best_dx = 0i64;
+        let mut best_dy = 0i64;
+        let mut tie = false;
+        for &c in &self.coords {
+            let dx = input.column - c.column;
+            let dy = input.row - c.row;
+            let dy2 = 2 * dy;
+            let d2 = dx * dx + dy2 * dy2;
+            if d2 < min_d2 {
+                min_d2 = d2;
+                best_dx = dx;
+                best_dy = dy;
+                tie = false;
+            } else if d2 == min_d2 {
+                tie = true;
+            }
+        }
+        if (min_d2 as f64) < self.core2 {
+            return rec.bright;
+        }
+        let distance = if !tie && min_d2 != i64::MAX {
+            self.hyp(
+                best_dx.unsigned_abs() as usize,
+                best_dy.unsigned_abs() as usize,
+            )
+        } else {
+            self.distance(input)
+        };
+        if distance <= self.edge {
+            return rec.bright;
+        }
+        let factor = (1.0 - (distance - self.edge) / self.falloff_width).max(0.2);
+        let bits = factor.to_bits();
+        if rec.factor == bits && rec.dimmed.0 != NONE {
+            return rec.dimmed;
+        }
+        let visual = self.dimmed(e, n, bits, factor);
+        let rec = self.recs.at_mut(n);
+        rec.factor = bits;
+        rec.dimmed = visual;
+        visual
+    }
+
+    /// Memoizes (pair, factor bits) -> packed adjusted rgb, then interns the
+    /// visual directly in the engine's visual pool.
     fn dimmed(&mut self, e: &mut Engine, n: u32, bits: u64, factor: f64) -> Visual {
         let rec = *self.recs.at(n);
-        let at = match self.dimmed.get(rec.bright.0, bits) {
-            Ok(visual) => return Visual(visual),
-            Err(at) => at,
+        let packed = match self.rgb_memo.get(rec.pair, bits) {
+            Ok(packed) => packed,
+            Err(at) => {
+                let (fg, bg) = self.pairs.pairs[rec.pair as usize];
+                let (fg, bg) = (
+                    fg.map_or(0, |c| c.adjust(factor)),
+                    bg.map_or(0, |c| c.adjust(factor)),
+                );
+                let packed = fg as u64 | (bg as u64) << 25;
+                debug_assert_eq!(unpack(packed), {
+                    let (fg, bg) = self.pairs.colors[rec.pair as usize];
+                    let adjust = |c: Color| Animation::adjust_color_brightness(&c, factor);
+                    (fg.map(adjust), bg.map(adjust))
+                });
+                self.rgb_memo.insert(at, rec.pair, bits, packed);
+                packed
+            }
         };
-        let (fg, bg) = self.pairs.pairs[rec.pair as usize];
-        let (fg, bg) = (
-            fg.map_or(0, |c| c.adjust(factor)),
-            bg.map_or(0, |c| c.adjust(factor)),
-        );
-        debug_assert_eq!(unpack(fg as u64 | (bg as u64) << 25), {
-            let (fg, bg) = self.pairs.colors[rec.pair as usize];
-            let adjust = |c: Color| Animation::adjust_color_brightness(&c, factor);
-            (fg.map(adjust), bg.map(adjust))
-        });
-        let visual = e.visuals.make_rgb(&e.symbols, rec.sym, fg, bg);
-        self.dimmed.insert(at, rec.bright.0, bits, visual.0);
-        visual
+        let fg = (packed & 0x1ff_ffff) as u32;
+        let bg = (packed >> 25) as u32;
+        e.visuals.make_rgb(&e.symbols, rec.sym, fg, bg)
     }
 
     /// SpotlightsIterator.illuminate_chars(illuminate_range), over the canvas
@@ -526,6 +595,80 @@ impl Spotlights {
         }
         self.lit_as = Some((range, override_on));
         self.ellipse(range);
+        if let Some((c, prev_core2, prev_range)) = self.prev_expand {
+            if override_on
+                && self.spotlights.len() == 1
+                && e.coord(self.spotlights[0]) == c
+                && range >= prev_range
+            {
+                debug_assert!(self.coords.len() == 1 && self.coords[0] == c);
+                let (width, height) = (self.width, self.height);
+                let Coord { column: h, row: v } = c;
+                let first = (h - range).max(1);
+                let last = (h + range).min(width);
+                for x in first..=last {
+                    let dx = x - h;
+                    let off = *self.yoff.at(dx.unsigned_abs() as usize);
+                    let lo = (v - off).max(1);
+                    let hi = (v + off).min(height);
+                    if lo > hi {
+                        continue;
+                    }
+                    let col_base = ((x - 1) * height) as usize;
+                    let dx2 = (dx * dx) as f64;
+                    if prev_core2 > dx2 {
+                        let mut skip_off = ((prev_core2 - dx2) * 0.25).sqrt() as i64;
+                        while skip_off >= 0
+                            && ((dx * dx + 4 * skip_off * skip_off) as f64) >= prev_core2
+                        {
+                            skip_off -= 1;
+                        }
+                        if skip_off >= 0 {
+                            let skip_lo = (v - skip_off).max(lo);
+                            let skip_hi = (v + skip_off).min(hi);
+                            if skip_lo <= skip_hi {
+                                let mut cell = col_base + (lo - 1) as usize;
+                                for y in lo..skip_lo {
+                                    let at = *self.grid.at(cell);
+                                    cell += 1;
+                                    if at != NONE {
+                                        let visual = self.shine_offset(e, at, dx, y - v);
+                                        e.set_visual(*self.order.at(at), visual);
+                                    }
+                                }
+                                let y_start = skip_hi + 1;
+                                if y_start <= hi {
+                                    let mut cell = col_base + (y_start - 1) as usize;
+                                    for y in y_start..=hi {
+                                        let at = *self.grid.at(cell);
+                                        cell += 1;
+                                        if at != NONE {
+                                            let visual = self.shine_offset(e, at, dx, y - v);
+                                            e.set_visual(*self.order.at(at), visual);
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    let mut cell = col_base + (lo - 1) as usize;
+                    for y in lo..=hi {
+                        let at = *self.grid.at(cell);
+                        cell += 1;
+                        if at != NONE {
+                            let visual = self.shine_offset(e, at, dx, y - v);
+                            e.set_visual(*self.order.at(at), visual);
+                        }
+                    }
+                }
+                let safe_core2 = self
+                    .core2
+                    .min((range as f64) * (range as f64) * 0.999_999_999);
+                self.prev_expand = Some((c, safe_core2, range));
+                return;
+            }
+        }
         self.stamp += 1;
         let stamp = self.stamp;
         self.next.clear();
@@ -580,6 +723,14 @@ impl Spotlights {
             e.set_visual(*self.order.at(at), visual);
         }
         std::mem::swap(&mut self.lit, &mut self.next);
+        self.prev_expand = if override_on && self.coords.len() == 1 {
+            let safe_core2 = self
+                .core2
+                .min((range as f64) * (range as f64) * 0.999_999_999);
+            Some((self.coords[0], safe_core2, range))
+        } else {
+            None
+        };
     }
 }
 
@@ -665,7 +816,6 @@ impl Effect for Spotlights {
             CharacterFilter::default(),
             CharacterSort::TopToBottomLeftToRight,
         );
-        let mut brights: HashSet<Visual, FxBuild> = HashSet::default();
         self.lit = Vec::with_capacity(characters.len());
         self.next = Vec::with_capacity(characters.len());
         for &slot in &characters {
@@ -693,9 +843,6 @@ impl Effect for Spotlights {
             } else {
                 Visual(NONE)
             };
-            if flags & FIXED == 0 {
-                brights.insert(bright);
-            }
             recs[slot as usize] = Rec {
                 sym: e.input_sym(slot),
                 bright,
@@ -726,9 +873,11 @@ impl Effect for Spotlights {
         self.marks = vec![0; self.order.len()];
         self.hyp_w = self.width as usize + 1;
         self.hyp = vec![0.0; self.hyp_w * (self.height as usize + 1)];
-        // room for ~64 factors of every bright visual
-        let bits = (brights.len() * 128).next_power_of_two().trailing_zeros();
-        self.dimmed = Memo::new(bits.clamp(16, 19));
+        let rgb_bits = (self.pairs.pairs.len() * 64)
+            .next_power_of_two()
+            .trailing_zeros();
+        self.rgb_memo = Memo::new(rgb_bits.clamp(12, 14));
+        self.prev_expand = None;
         // a run makes ~16 dimmed visuals per character
         e.visuals.reserve((e.char_count() * 16).min(200_000), 24);
         let smallest = canvas.right.min(canvas.top);
