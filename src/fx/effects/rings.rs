@@ -1,11 +1,10 @@
 //! rings on the fx engine (old engine: effects/rings.rs).
 //!
 //! The old engine gives every ring character one single-waypoint path per
-//! ring coordinate ("0", "1", ...), chained in a loop. Here one ring path
-//! stands in for all of them: playing ring path k points its waypoint at the
-//! k-th rotated coordinate and swaps in path k's own distance history
-//! (`path_retarget`), stored back after activation. The chain event is a
-//! callback that plays k + 1; a condense path resuming ring path k calls
+//! ring coordinate ("0", "1", ...), chained in a loop. Here spinning ring
+//! characters step directly inside `Rings` with the exact `Path.step` /
+//! `activate_path` arithmetic and per-coordinate distance history, avoiding
+//! per-segment engine callbacks. A condense path resuming ring path k calls
 //! back with k. Upstream recreates "disperse" each cycle; here it is emptied
 //! in place (`path_reset`). Gradient and disperse frames are memoized by
 //! (symbol, final color, ring color).
@@ -27,10 +26,8 @@ use crate::utils::pycompat::round_half_even;
 
 /// terminal.set_character_visibility(character, False).
 const CB_SET_INVISIBLE: u32 = 0;
-/// The chain event: ring path k completed, k + 1 (wrapping) plays.
-const CB_RING_ADVANCE: u32 = 1;
 /// A condense path arrived: ring path `arg` plays.
-const CB_RING_PLAY: u32 = 2;
+const CB_RING_PLAY: u32 = 1;
 
 /// character_last_ring_path: a ring path, or an engine path (a condense path
 /// that was still active).
@@ -47,12 +44,20 @@ struct RingChar {
     n: u32,
     /// character_starting_index.
     start: u32,
-    /// The ring path the ring path record plays now.
+    /// The ring path segment playing now.
     cur: u32,
     last: Last,
     /// n (total, origin distance) pairs in `Rings::history`.
     history: u32,
-    ring_path: u32,
+    speed: f64,
+    spinning: bool,
+    has_origin: bool,
+    seg_start: Coord,
+    seg_end: Coord,
+    seg_dist: f64,
+    total_distance: f64,
+    current_step: i64,
+    max_steps: i64,
     disperse_path: u32,
     gradient_scene: u32,
     disperse_scene: u32,
@@ -76,6 +81,8 @@ pub struct Rings {
     ring_chars: Vec<RingChar>,
     /// ring_chars' characters, ring by ring.
     ring_slots: Vec<u32>,
+    /// Indices into `ring_chars` that are currently spinning.
+    spinning: Vec<u32>,
     /// Per slot: its index in ring_chars, NONE for non-ring characters.
     ring_index: Vec<u32>,
     home_path: Vec<u32>,
@@ -97,6 +104,7 @@ impl Rings {
             history: Vec::new(),
             ring_chars: Vec::new(),
             ring_slots: Vec::new(),
+            spinning: Vec::new(),
             ring_index: Vec::new(),
             home_path: Vec::new(),
             non_ring_chars: Vec::new(),
@@ -120,15 +128,94 @@ impl Rings {
         *self.coords.at(r.coords + i)
     }
 
-    /// activate_path(ring path k) through the ring path record.
-    fn ring_play(&mut self, e: &mut Engine, slot: u32, k: u32) {
-        let index = *self.ring_index.at(slot);
-        self.ring_chars.at_mut(index).cur = k;
+    /// Start ring segment `k` for `ring_chars[index]`, matching
+    /// `Engine::activate_path` float-op for float-op.
+    #[inline]
+    fn ring_start_segment(&mut self, e: &Engine, index: u32, slot: u32, k: u32) {
+        let start = *e.ch.coord.at(slot);
         let r = self.ring_chars.at(index);
-        let (path, h, coord) = (r.ring_path, r.history + k, self.ring_coord(r, k));
-        e.path_retarget(path, coord, *self.history.at(h));
-        e.activate_path(self, slot, path);
-        *self.history.at_mut(h) = e.path_history(path);
+        let target = self.ring_coord(r, k);
+        let distance = geometry::find_length_of_line(start, target, true);
+        let h_idx = r.history + k;
+        let has_origin = r.has_origin;
+        let h = *self.history.at(h_idx);
+        let mut total = h.0 + distance;
+        if has_origin {
+            total -= h.1;
+        }
+        *self.history.at_mut(h_idx) = (total, distance);
+        let r = self.ring_chars.at_mut(index);
+        r.has_origin = true;
+        r.cur = k;
+        r.seg_start = start;
+        r.seg_end = target;
+        r.seg_dist = distance;
+        r.total_distance = total;
+        r.current_step = 0;
+        r.max_steps = round_half_even(total / r.speed);
+    }
+
+    /// activate_path(ring path k) directly on `RingChar`.
+    fn ring_play(&mut self, e: &Engine, slot: u32, k: u32) {
+        let index = *self.ring_index.at(slot);
+        self.ring_start_segment(e, index, slot, k);
+        let r = self.ring_chars.at_mut(index);
+        if !r.spinning {
+            r.spinning = true;
+            self.spinning.push(index);
+        }
+    }
+
+    /// Step all spinning ring characters directly (matching `path_step` +
+    /// `motion_tail` for a single-segment, un-eased, non-looping path).
+    fn step_spinning(&mut self, e: &mut Engine) {
+        if self.spinning.is_empty() {
+            return;
+        }
+        let mut kept = 0;
+        for i in 0..self.spinning.len() {
+            let index = *self.spinning.at(i);
+            let slot = *self.ring_slots.at(index);
+            let r = self.ring_chars.at_mut(index);
+            let coord =
+                if r.max_steps == 0 || r.current_step >= r.max_steps || r.total_distance == 0.0 {
+                    r.seg_end
+                } else {
+                    r.current_step += 1;
+                    let factor = r.current_step as f64 / r.max_steps as f64;
+                    let mut d = factor * r.total_distance;
+                    if d > r.seg_dist {
+                        d -= r.seg_dist;
+                        d += r.seg_dist;
+                    }
+                    let t = if r.seg_dist == 0.0 {
+                        0.0
+                    } else {
+                        (d / r.seg_dist).min(1.0)
+                    };
+                    geometry::find_coord_on_line(r.seg_start, r.seg_end, t)
+                };
+            let complete = r.current_step == r.max_steps;
+            if *e.ch.coord.at(slot) != coord {
+                e.set_coordinate(slot, coord);
+            }
+            if complete {
+                let r = self.ring_chars.at(index);
+                if r.n >= 2 {
+                    let mut next_k = r.cur + 1;
+                    if next_k >= r.n {
+                        next_k = 0;
+                    }
+                    self.ring_start_segment(e, index, slot, next_k);
+                } else {
+                    self.ring_chars.at_mut(index).spinning = false;
+                    continue;
+                }
+            }
+            *self.spinning.at_mut(kept) = index;
+            kept += 1;
+        }
+        self.spinning.truncate(kept);
     }
 
     /// Ring.make_disperse_waypoints: five random coordinates of
@@ -195,22 +282,30 @@ impl Rings {
     fn disperse(&mut self, e: &mut Engine) {
         for i in 0..self.ring_chars.len() {
             let slot = self.ring_slots[i];
-            let r = &self.ring_chars[i];
+            let r = &mut self.ring_chars[i];
             let active = e.ch.path[slot as usize];
-            let last = if active == NONE {
-                Last::Ring(0)
-            } else if active == r.ring_path {
+            let was_spinning = r.spinning;
+            let last = if r.spinning {
+                r.spinning = false;
                 Last::Ring(r.cur)
+            } else if active == NONE {
+                Last::Ring(0)
             } else {
                 Last::Path(active)
             };
             let (path, scene) = (r.disperse_path, r.disperse_scene);
-            self.ring_chars[i].last = last;
+            r.last = last;
             let origin = e.coord(slot);
             self.make_disperse_waypoints(e, path, origin);
             e.activate_path(self, slot, path);
             e.activate_scene(self, slot, scene);
+            // Spinning characters may have been pruned from the engine's active
+            // set once their gradient scene finished.
+            if was_spinning {
+                e.active_insert(slot);
+            }
         }
+        self.spinning.clear();
     }
 
     /// The initial disperse: every ring character heads (eased) to the first
@@ -261,6 +356,10 @@ impl Rings {
 
     /// Everyone visible and home; ring characters fade back.
     fn final_phase(&mut self, e: &mut Engine) {
+        for r in &mut self.ring_chars {
+            r.spinning = false;
+        }
+        self.spinning.clear();
         let characters = e.get_characters(
             CharacterFilter::default(),
             CharacterSort::TopToBottomLeftToRight,
@@ -284,14 +383,6 @@ impl Hooks for Rings {
     fn callback(&mut self, e: &mut Engine, slot: u32, id: u32, arg: i64) {
         match id {
             CB_SET_INVISIBLE => e.set_visible(slot, false),
-            CB_RING_ADVANCE => {
-                let r = self.ring_chars.at(*self.ring_index.at(slot));
-                let mut k = r.cur + 1;
-                if k >= r.n {
-                    k = 0;
-                }
-                self.ring_play(e, slot, k);
-            }
             _ => self.ring_play(e, slot, arg as u32),
         }
     }
@@ -367,7 +458,6 @@ impl Effect for Rings {
         let dynamic = e.existing_color_handling() == ExistingColorHandling::Dynamic;
         let home = e.name("home");
         let external = e.name("external");
-        let ring = e.name("ring");
         let disperse = e.name("disperse");
         let gradient = e.name("gradient");
         let slots = e.char_count();
@@ -449,36 +539,22 @@ impl Effect for Rings {
                 let Some(slot) = pending.pop_front() else {
                     break;
                 };
-                // Ring.add_character: gradient scene, the ring paths and their
-                // chain, disperse scene
+                // Ring.add_character: gradient scene, ring segment state,
+                // disperse scene and path
                 let colors = final_colors[slot as usize];
                 let gradient_scene = e.scene_new(slot, gradient, false, None, None);
                 ring_scene_frames(e, &mut memo, gradient_scene, slot, colors, color, false)?;
                 let coords = offset + if clockwise { n } else { 0 };
-                let ring_path = e
-                    .path_new(slot, speed, None, None, 0, false, ring)
-                    .map_err(other)?;
-                e.path_new_waypoint(
-                    ring_path,
-                    self.coords[(coords + start) as usize],
-                    None,
-                    Name::NONE,
-                )
-                .map_err(other)?;
+                if speed <= 0.0 {
+                    return Err(other(format!(
+                        "Path speed must be greater than 0. Received: {speed}"
+                    )));
+                }
                 let disperse_scene = e.scene_new(slot, disperse, false, None, None);
                 ring_scene_frames(e, &mut memo, disperse_scene, slot, colors, color, true)?;
                 let disperse_path = e
                     .path_new(slot, 0.14, None, None, 0, true, disperse)
                     .map_err(other)?;
-                if n >= 2 {
-                    e.register_event(
-                        slot,
-                        Event::PathComplete,
-                        Caller::Path(ring),
-                        Action::Callback(CB_RING_ADVANCE, 0),
-                    )
-                    .map_err(other)?;
-                }
                 self.ring_index[slot as usize] = self.ring_chars.len() as u32;
                 self.ring_slots.push(slot);
                 self.ring_chars.push(RingChar {
@@ -488,7 +564,15 @@ impl Effect for Rings {
                     cur: 0,
                     last: Last::Ring(0),
                     history,
-                    ring_path,
+                    speed,
+                    spinning: false,
+                    has_origin: false,
+                    seg_start: Coord::new(0, 0),
+                    seg_end: Coord::new(0, 0),
+                    seg_dist: 0.0,
+                    total_distance: 0.0,
+                    current_step: 0,
+                    max_steps: 0,
                     disperse_path,
                     gradient_scene,
                     disperse_scene,
@@ -497,6 +581,7 @@ impl Effect for Rings {
             }
         }
         self.history = vec![(0.0, 0.0); history as usize];
+        self.spinning = Vec::with_capacity(self.ring_chars.len());
 
         // make external waypoints for characters not in rings
         let characters = e.get_characters(
@@ -574,6 +659,7 @@ impl Effect for Rings {
                 }
             }
         }
+        self.step_spinning(e);
         e.update(self);
         true
     }
