@@ -435,3 +435,232 @@ impl Engine {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::ctx::Clock;
+    use crate::engine::terminal::TerminalConfig;
+    use crate::utils::rng::Rng;
+
+    struct NoHooks;
+    impl Hooks for NoHooks {}
+
+    struct RecordHooks(Vec<u32>);
+    impl Hooks for RecordHooks {
+        fn callback(&mut self, _engine: &mut Engine, _slot: u32, id: u32, _arg: i64) {
+            self.0.push(id);
+        }
+    }
+
+    fn test_engine() -> (Engine, u32) {
+        let config = TerminalConfig {
+            ignore_terminal_dimensions: true,
+            ..TerminalConfig::default()
+        };
+        let engine = Engine::new(
+            "A",
+            config,
+            Rng::seeded(0),
+            Clock::virtual_with_frame_rate(60),
+        )
+        .unwrap();
+        let slot = engine.input_chars[0];
+        (engine, slot)
+    }
+
+    fn add_path(e: &mut Engine, slot: u32, label: &str) -> (Name, u32) {
+        let name = e.name(label);
+        let id = e.path_new(slot, 1.0, None, None, 0, false, name).unwrap();
+        e.path_new_waypoint(id, Coord::new(1, 1), None, Name::NONE)
+            .unwrap();
+        (name, id)
+    }
+
+    fn add_scene(e: &mut Engine, slot: u32, label: &str) -> (Name, u32) {
+        let name = e.name(label);
+        let id = e.scene_new(slot, name, false, None, None);
+        let sym = e.sym("A");
+        e.add_frame(id, sym, 1, None, 0).unwrap();
+        (name, id)
+    }
+
+    #[test]
+    fn chain_paths_stack_and_heap_branches() {
+        for len in [64usize, 65] {
+            // Non-looping
+            let (mut e, slot) = test_engine();
+            let mut names = Vec::with_capacity(len);
+            let mut ids = Vec::with_capacity(len);
+            for i in 0..len {
+                let (name, id) = add_path(&mut e, slot, &format!("p{i}"));
+                names.push(name);
+                ids.push(id);
+            }
+            e.chain_paths(slot, &names, false).unwrap();
+            let mut hooks = NoHooks;
+            for i in 0..len - 1 {
+                e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(names[i]));
+                assert_eq!(e.ch.path[slot as usize], ids[i + 1]);
+            }
+            e.deactivate_path(slot, None);
+            e.handle_event(
+                &mut hooks,
+                slot,
+                Event::PathComplete,
+                Caller::Path(names[len - 1]),
+            );
+            assert_eq!(e.ch.path[slot as usize], NONE);
+
+            // Looping
+            let (mut e, slot) = test_engine();
+            let mut names = Vec::with_capacity(len);
+            let mut ids = Vec::with_capacity(len);
+            for i in 0..len {
+                let (name, id) = add_path(&mut e, slot, &format!("p{i}"));
+                names.push(name);
+                ids.push(id);
+            }
+            e.chain_paths(slot, &names, true).unwrap();
+            for i in 0..len {
+                e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(names[i]));
+                assert_eq!(e.ch.path[slot as usize], ids[(i + 1) % len]);
+            }
+        }
+    }
+
+    #[test]
+    fn chain_paths_out_of_order_and_repeated() {
+        // Out-of-order names with looping
+        let (mut e, slot) = test_engine();
+        let (p0, id0) = add_path(&mut e, slot, "p0");
+        let (p1, id1) = add_path(&mut e, slot, "p1");
+        let (p2, id2) = add_path(&mut e, slot, "p2");
+        let (p3, id3) = add_path(&mut e, slot, "p3");
+        e.chain_paths(slot, &[p2, p0, p3, p1], true).unwrap();
+        let mut hooks = NoHooks;
+        for (from, expected) in [(p2, id0), (p0, id3), (p3, id1), (p1, id2)] {
+            e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(from));
+            assert_eq!(e.ch.path[slot as usize], expected);
+        }
+
+        // Repeated path name without duplicating any (caller, action) pair
+        let (mut e, slot) = test_engine();
+        let (p0, id0) = add_path(&mut e, slot, "p0");
+        let (p1, _id1) = add_path(&mut e, slot, "p1");
+        let (p2, id2) = add_path(&mut e, slot, "p2");
+        let (p3, id3) = add_path(&mut e, slot, "p3");
+        e.register_event(slot, Event::PathActivated, Caller::Path(p1), Action::Callback(1, 0))
+            .unwrap();
+        e.register_event(slot, Event::PathActivated, Caller::Path(p3), Action::Callback(3, 0))
+            .unwrap();
+        e.chain_paths(slot, &[p0, p1, p2, p0, p3], false).unwrap();
+        let mut rec = RecordHooks(Vec::new());
+        e.handle_event(&mut rec, slot, Event::PathComplete, Caller::Path(p1));
+        assert_eq!(e.ch.path[slot as usize], id2);
+        e.handle_event(&mut rec, slot, Event::PathComplete, Caller::Path(p2));
+        assert_eq!(e.ch.path[slot as usize], id0);
+        e.handle_event(&mut rec, slot, Event::PathComplete, Caller::Path(p0));
+        assert_eq!(e.ch.path[slot as usize], id3);
+        assert_eq!(rec.0, vec![1, 3]);
+
+        // Duplicate (caller, action) pair returns error and preserves earlier registrations
+        let (mut e, slot) = test_engine();
+        let (p0, id0) = add_path(&mut e, slot, "p0");
+        let (p1, id1) = add_path(&mut e, slot, "p1");
+        let err = e.chain_paths(slot, &[p0, p1, p0, p1], false).unwrap_err();
+        assert!(
+            err.starts_with("duplicate event registration:"),
+            "unexpected error: {err}"
+        );
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(p0));
+        assert_eq!(e.ch.path[slot as usize], id1);
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(p1));
+        assert_eq!(e.ch.path[slot as usize], id0);
+    }
+
+    #[test]
+    fn chain_paths_missing_preserves_prior_registrations() {
+        let mut hooks = NoHooks;
+
+        // Stack branch (<= 64): missing after valid pair preserves p0 -> p1
+        let (mut e, slot) = test_engine();
+        let (p0, _id0) = add_path(&mut e, slot, "p0");
+        let (p1, id1) = add_path(&mut e, slot, "p1");
+        let missing = e.name("missing");
+        let err = e.chain_paths(slot, &[p0, p1, missing], false).unwrap_err();
+        assert_eq!(err, "path not found: missing");
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(p0));
+        assert_eq!(e.ch.path[slot as usize], id1);
+        assert!(e
+            .event_entry(slot, Event::PathComplete, Caller::Path(p1))
+            .is_none());
+
+        // Caller is validated before action when both are missing
+        let missing_a = e.name("missing_a");
+        let missing_b = e.name("missing_b");
+        let err = e
+            .chain_paths(slot, &[missing_a, missing_b], false)
+            .unwrap_err();
+        assert_eq!(err, "path not found: missing_a");
+
+        // Heap branch (> 64): 64 valid paths followed by a missing 65th
+        let (mut e, slot) = test_engine();
+        let mut names = Vec::with_capacity(65);
+        let mut ids = Vec::with_capacity(64);
+        for i in 0..64 {
+            let (name, id) = add_path(&mut e, slot, &format!("p{i}"));
+            names.push(name);
+            ids.push(id);
+        }
+        let missing = e.name("missing64");
+        names.push(missing);
+        let err = e.chain_paths(slot, &names, false).unwrap_err();
+        assert_eq!(err, "path not found: missing64");
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(names[0]));
+        assert_eq!(e.ch.path[slot as usize], ids[1]);
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(names[62]));
+        assert_eq!(e.ch.path[slot as usize], ids[63]);
+        assert!(e
+            .event_entry(slot, Event::PathComplete, Caller::Path(names[63]))
+            .is_none());
+    }
+
+    #[test]
+    fn cached_action_dispatch_and_clear_fallback() {
+        let (mut e, slot) = test_engine();
+        let (p0, _id_p0) = add_path(&mut e, slot, "p0");
+        let (p1, id_p1) = add_path(&mut e, slot, "p1");
+        let (s0, _id_s0) = add_scene(&mut e, slot, "s0");
+        let (s1, id_s1) = add_scene(&mut e, slot, "s1");
+
+        e.register_event(slot, Event::PathComplete, Caller::Path(p0), Action::ActivatePath(p1))
+            .unwrap();
+        e.register_event(
+            slot,
+            Event::SceneComplete,
+            Caller::Scene(s0),
+            Action::ActivateScene(s1),
+        )
+        .unwrap();
+
+        let mut hooks = NoHooks;
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(p0));
+        assert_eq!(e.ch.path[slot as usize], id_p1);
+        e.handle_event(&mut hooks, slot, Event::SceneComplete, Caller::Scene(s0));
+        assert_eq!(e.active_scene(slot), id_s1);
+
+        // Clearing and recreating paths/scenes invalidates the cached head and falls back by name
+        e.paths_clear(slot);
+        let (_p1_new, new_id_p1) = add_path(&mut e, slot, "p1");
+        assert_ne!(new_id_p1, id_p1);
+        e.scenes_clear(slot);
+        let (_s1_new, new_id_s1) = add_scene(&mut e, slot, "s1");
+        assert_ne!(new_id_s1, id_s1);
+
+        e.handle_event(&mut hooks, slot, Event::PathComplete, Caller::Path(p0));
+        assert_eq!(e.ch.path[slot as usize], new_id_p1);
+        e.handle_event(&mut hooks, slot, Event::SceneComplete, Caller::Scene(s0));
+        assert_eq!(e.active_scene(slot), new_id_s1);
+    }
+}
